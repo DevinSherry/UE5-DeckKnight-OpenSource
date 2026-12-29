@@ -20,6 +20,17 @@ class GASCOURSE_API AGASCourseNPC_Base : public AGASCourseCharacter
 
 public:
 	AGASCourseNPC_Base(const FObjectInitializer& ObjectInitializer);
+
+	/** Opt out for NPCs whose stationary ground needs continuous queries. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Performance")
+	bool bAllowStationaryFloorCaching = true;
+
+	/** Opt-in screen-space health-bar caching and padded viewport culling. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Performance")
+	bool bOptimizeHealthBarPresentation = true;
+
+	UPROPERTY(EditDefaultsOnly, Category="Performance")
+	FName HealthBarComponentName = TEXT("HealthBar");
 	
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;

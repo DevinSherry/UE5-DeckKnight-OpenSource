@@ -4,6 +4,8 @@
 #include "Game/StateTree/Tasks/GASC_StateTreeTask_InputDataProvider.h"
 #include "StateTreeExecutionContext.h"
 #include "EnhancedPlayerInput.h"
+#include "Game/Character/Player/GASCoursePlayerController.h"
+#include "Game/Systems/Debugging/GASC_InspectionComponent.h"
 
 FInputDataProviderTask::FInputDataProviderTask()
 {
@@ -52,6 +54,15 @@ void FInputDataProviderTask::UpdateInputDataFromPlayerInput(const FStateTreeExec
 	}
 
 	const UEnhancedPlayerInput* PlayerInput = Cast<UEnhancedPlayerInput>(PlayerController->PlayerInput);
+    if (const auto* PC = Cast<AGASCoursePlayerController>(PlayerController))
+    {
+        if (PC->InspectionComponent && PC->InspectionComponent->IsActive())
+        {
+            InstanceData.InputActionValue = FInputActionValue(InputAction->ValueType, FVector::ZeroVector);
+            InstanceData.InputTriggerEvent = ETriggerEvent::None;
+            return;
+        }
+    }
 	if (!PlayerInput)
 	{
 		return;

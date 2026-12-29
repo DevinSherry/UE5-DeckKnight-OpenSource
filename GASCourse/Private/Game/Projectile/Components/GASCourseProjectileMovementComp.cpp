@@ -2,6 +2,8 @@
 
 
 #include "Game/Projectile/Components/GASCourseProjectileMovementComp.h"
+#include "Game/Projectile/GASCourseProjectile.h"
+#include "Game/Systems/AoE/GASC_AoERuntime.h"
 
 UGASCourseProjectileMovementComp::UGASCourseProjectileMovementComp()
 {
@@ -172,4 +174,16 @@ void UGASCourseProjectileMovementComp::EvaluateBezierControlPoints(const FVector
 		+ (FVector::UpVector * EffectiveVertical * ChordLength);
 
 	OutControlPoint2 = End - (Chord * (1.0f / 3.0f));
+}
+
+bool UGASCourseProjectileMovementComp::MoveUpdatedComponentImpl(const FVector& Delta,const FQuat& Rotation,bool Sweep,FHitResult* Hit,ETeleportType Teleport)
+{
+    auto* P=Cast<AGASCourseProjectile>(GetOwner());
+    if(P&&UpdatedComponent&&!P->IsReturnedToPool()&&!P->bBypassAoEDefensiveFields)
+    {
+        const int32 Before=P->AoERedirections;const FVector Start=UpdatedComponent->GetComponentLocation();
+        if(auto* S=GetWorld()->GetSubsystem<UGASC_AoESubsystem>())S->ProcessProjectile(P,Start,Start+Delta);
+        if(P->IsReturnedToPool()||P->AoERedirections!=Before){if(Hit)*Hit=FHitResult();return false;}
+    }
+    return Super::MoveUpdatedComponentImpl(Delta,Rotation,Sweep,Hit,Teleport);
 }

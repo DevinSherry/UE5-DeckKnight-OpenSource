@@ -84,7 +84,7 @@ void UResourcePipelineDebugSubsystem::SimulateResourceModFromID(uint32 ResourceI
 		}
 		
 		ResourceModContext.HitContext.HitTimeStamp = ResourceLogEntry.ResourceTimeStamp;
-		ResourceModContext.HitContext.HitContextTagsContainer = &ResourceLogEntry.HitContextTagsContainer;
+		ResourceModContext.HitContext.HitContextTagsContainer = ResourceLogEntry.HitContextTagsContainer;
 		
 		FDamagePipelineContext DamagePipelineContext;
 		for (FGameplayTag Tag : ResourceLogEntry.HitContextTagsContainer)

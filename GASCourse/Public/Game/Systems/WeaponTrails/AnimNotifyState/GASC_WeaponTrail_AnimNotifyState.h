@@ -29,7 +29,6 @@ class GASCOURSE_API UGASC_WeaponTrail_AnimNotifyState : public UAnimNotifyState
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = WeaponTrailData)
 	UGASC_WeaponTrails_DataAsset* WeaponTrailData = nullptr;
 	
-	TMap<TWeakObjectPtr<USkeletalMeshComponent>,TArray<TWeakObjectPtr<UNiagaraComponent>>> ActiveWeaponTrails;
 	
 	// The socket within our mesh component to attach to when we spawn the Niagara component
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NiagaraSystem, meta = (ToolTip = "The socket or bone to attach the system to", AnimNotifyBoneName = "true"))
@@ -54,28 +53,12 @@ class GASCOURSE_API UGASC_WeaponTrail_AnimNotifyState : public UAnimNotifyState
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NiagaraSystem, meta = (DisplayName = "Destroy Immediately", ToolTip = "Whether the Niagara system should be immediately destroyed at the end of the notify state or be allowed to finish"))
 	bool bDestroyAtEnd;
 
-	virtual void NotifyBegin(USkeletalMeshComponent * MeshComp, UAnimSequenceBase * Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference);
-	virtual void NotifyTick(USkeletalMeshComponent * MeshComp, UAnimSequenceBase * Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference);
-	virtual void NotifyEnd(USkeletalMeshComponent * MeshComp, UAnimSequenceBase * Animation, const FAnimNotifyEventReference& EventReference);
+	virtual void NotifyBegin(USkeletalMeshComponent * MeshComp, UAnimSequenceBase * Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference) override;
+	virtual void NotifyTick(USkeletalMeshComponent * MeshComp, UAnimSequenceBase * Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference) override;
+	virtual void NotifyEnd(USkeletalMeshComponent * MeshComp, UAnimSequenceBase * Animation, const FAnimNotifyEventReference& EventReference) override;
 
-	// Return FXSystemComponent created from SpawnEffect
+	// Returns the latest active effect for this mesh/notify; spawning is owned by the subsystem.
 	UFUNCTION(BlueprintCallable, Category = "AnimNotify")
 	UNiagaraComponent* GetSpawnedEffect(UMeshComponent* MeshComp);
 
-private:
-
-	UPROPERTY()
-	UNiagaraComponent* WeaponTrailNiagaraComponent = nullptr;
-	
-	UPROPERTY()
-	UGASC_WeaponInventoryComponent* WeaponInventoryComponent = nullptr;
-
-	void SetWeaponTrailMaterialInterface(UNiagaraComponent* InWeaponTrailNiagaraComponent) const;
-	void SetWeaponTrailColorArrayAtTime(UNiagaraComponent* InWeaponTrailNiagaraComponent, float InTime) const;
-	void SetWeaponTrailLifeTime(UNiagaraComponent* InWeaponTrailNiagaraComponent, float InLifeTime) const;
-	void SetWeaponTrailRibbonWidth(UNiagaraComponent* InWeaponTrailNiagaraComponent, AActor* OwnerActor, float InRibbonWidth = 40.0f) const;
-	
-	UGASC_CharacterWeapon_Base* GetCharacterWeaponFromInventory(AActor* OwningActor) const;
-
-	void DestroyWeaponTrailVFX(USkeletalMeshComponent* MeshComp);
 };

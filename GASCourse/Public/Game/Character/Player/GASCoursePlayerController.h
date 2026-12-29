@@ -7,6 +7,7 @@
 #include "GASCoursePlayerController.generated.h"
 
 class UStateTreeComponent;
+class UGASC_InspectionComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnDamageDealt, const FGameplayEventData&, Payload);
 
@@ -31,6 +32,14 @@ class GASCOURSE_API AGASCoursePlayerController : public APlayerController
 public:
 	
 	AGASCoursePlayerController(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Debug")
+    TObjectPtr<UGASC_InspectionComponent> InspectionComponent;
+    bool SetInspectionFullTick(bool bEnabled)
+    {
+        const bool bPrevious = bShouldPerformFullTickWhenPaused;
+        bShouldPerformFullTickWhenPaused = bEnabled;
+        return bPrevious;
+    }
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 protected:

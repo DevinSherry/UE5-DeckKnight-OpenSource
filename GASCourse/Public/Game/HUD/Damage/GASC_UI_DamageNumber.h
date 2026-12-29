@@ -1,38 +1,21 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
 #pragma once
 
 #include "Components/Image.h"
 #include "Blueprint/UserWidget.h"
 #include "Game/Systems/Damage/Data/GASCourseDamageTypeUIData.h"
 #include "Game/Systems/Damage/Pipeline/GASC_ResourcePipelineTypes.h"
+#include "Components/CanvasPanelSlot.h"
 #include "GASC_UI_DamageNumber.generated.h"
 
+class UGASC_UI_DamageNumber;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnDamageNumberRemoved, UGASC_UI_DamageNumber*, DamageNumber);
 
-/**
- * @class UGASC_UI_DamageNumber
- * @brief A User Interface widget class responsible for displaying dynamic damage numbers in the game.
- *
- * This class extends UUserWidget to handle the visual representation of damage numbers displayed
- * when damage is applied to a target. It supports both regular and critical hit damage numbers,
- * with customizable text and colors based on the type of damage dealt.
- *
- * The widget can be bound to a text block to display damage values and includes functionality
- * for dynamic text changes and critical hit effects.
- */
-UCLASS()
+/** Pooled damage-number widget with reusable presentation and guarded display lifetime. */
+UCLASS(Blueprintable)
 class GASCOURSE_API UGASC_UI_DamageNumber : public UUserWidget
 {
-	GENERATED_BODY()
-
+    GENERATED_BODY()
 public:
-
-	virtual void NativeConstruct() override;
-	virtual void NativePreConstruct() override;
-
-public:
-
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, meta=(BindWidget))
 	class UTextBlock* DamageText;
 	
@@ -60,4 +43,46 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="Events")
 	FOnDamageNumberRemoved OnDamageNumberRemovedDelegate;
 
+
+    /** Preferred animation-finished endpoint. Safe to call more than once per display. */
+    UFUNCTION(BlueprintCallable, Category="Damage Number")
+    void FinishDisplay();
+
+    UFUNCTION(BlueprintPure, Category="Damage Number")
+    bool IsDisplayActive() const { return bDisplayActive; }
+
+    /** Increments on reuse; capture this when starting external async work. */
+    UFUNCTION(BlueprintPure, Category="Damage Number")
+    int32 GetDisplayGeneration() const { return DisplayGeneration; }
+
+    UFUNCTION(BlueprintCallable, Category="Damage Number")
+    void FinishDisplayForGeneration(int32 ExpectedGeneration);
+
+    /** Zero preserves Blueprint-controlled lifetime; >0 enables a panel-driven timeout. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Damage Number", meta=(ClampMin="0"))
+    float MaximumDisplayDuration = 0.f;
+
+    /** Runs after the SetDamageTextValue/SetCriticalHitText event. */
+    UFUNCTION(BlueprintImplementableEvent, Category="Damage Number")
+    void OnDisplayStarted();
+
+    /** Reset custom Blueprint state/timers here. Do not start another display in this event. */
+    UFUNCTION(BlueprintImplementableEvent, Category="Damage Number")
+    void OnDisplayReleased();
+
+    // Called by the panel only; text/color/critical Blueprint overrides remain intact.
+    void PrepareForDisplay(const FResourceModificationContext& Context, bool bCritical,
+        UGASCourseDamageTypeUIData* UIData);
+    void ReleaseDisplay();
+
+private:
+    bool bReleasePending = false;
+    bool bCapturedDefaults = false;
+    bool bDisplayActive = false;
+    int32 DisplayGeneration = 0;
+    FWidgetTransform InitialTransform;
+    float InitialOpacity = 1.f;
+    FAnchorData InitialSlotLayout;
+    bool bInitialAutoSize = false;
+    FVector2D InitialPivot = FVector2D::ZeroVector;
 };

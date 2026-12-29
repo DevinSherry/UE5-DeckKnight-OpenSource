@@ -33,9 +33,10 @@ public:
 	virtual void OnGiveAbility(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilitySpec& Spec) override;
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 	
-protected:
 	
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category= "Events")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category= "Damage", meta=(RowType="/Script/GASCourse.GASC_DamageContextData"))
+	FDataTableRowHandle MeleeDamageContextData;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category= "Events")
 	FGameplayTagContainer AnimationGameplayEvents;
-	
 };

@@ -5,6 +5,7 @@
 #include "StateTreeExecutionContext.h"
 #include "AbilitySystemComponent.h"
 #include "GameplayAbilitySpec.h"
+#include "GameplayAbilitiesDeveloperSettings.h"
 #include "Game/GameplayAbilitySystem/GameplayAbilities/GASC_AbilityParamsObject.h"
 #include "GASCourse/GASCourseCharacter.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -118,7 +119,7 @@ namespace GASCourse::GrantAbilityDynamic
 FGrantAbilityDynamicTask::FGrantAbilityDynamicTask()
 {
 #if WITH_EDITORONLY_DATA
-	bConsideredForCompletion = false;
+	bConsideredForCompletion = true;
 	bShouldStateChangeOnReselect = true;
 #endif
 }
@@ -133,9 +134,13 @@ EStateTreeRunStatus FGrantAbilityDynamicTask::EnterState(
 	Data.bGrantedByTask   = false;
 	Data.bActivated       = false;
 	Data.bAbilityEnded    = false;
+	Data.EnteredFrame = GFrameCounter;
+    Data.ActivationFailureTags.Reset();
+    Data.ActivationFailureReason.Reset();
 	Data.AbilityEndedDelegateHandle.Reset();
 
-	return EStateTreeRunStatus::Running;
+	// StateTree has already copied this state's property bindings before EnterState.
+	return UpdateAbility(Context);
 }
 
 void FGrantAbilityDynamicTask::ExitState(
@@ -143,6 +148,11 @@ void FGrantAbilityDynamicTask::ExitState(
 	const FStateTreeTransitionResult&) const
 {
 	FInstanceDataAbilityData& Data = Context.GetInstanceData(*this);
+    if (!Data.ActivationFailureReason.IsEmpty())
+    {
+        SET_NODE_CUSTOM_TRACE_TEXT(Context, Append, TEXT("%s"), *Data.ActivationFailureReason);
+    }
+
 
 	AController* Controller = Cast<AController>(Context.GetOwner());
 	if (!Controller)
@@ -181,6 +191,11 @@ EStateTreeRunStatus FGrantAbilityDynamicTask::Tick(
     FStateTreeExecutionContext& Context,
     const float DeltaTime) const
 {
+    return UpdateAbility(Context);
+}
+
+EStateTreeRunStatus FGrantAbilityDynamicTask::UpdateAbility(FStateTreeExecutionContext& Context) const
+{
     FInstanceDataAbilityData& Data = Context.GetInstanceData(*this);
 
     if (!AbilityClass)
@@ -211,7 +226,12 @@ EStateTreeRunStatus FGrantAbilityDynamicTask::Tick(
     // 1. Wait for GAS readiness
     // --------------------------------------------------
     if (!ASC->AbilityActorInfo.IsValid())
+    {
+#if WITH_STATETREE_TRACE
+        UE::StateTreeTrace::OutputLogEventTrace(&Context, ELogVerbosity::Log, TEXT("[Ability] Waiting for GAS actor info | ability=%s | enteredFrame=%llu | frame=%llu"), *GetNameSafe(AbilityClass), Data.EnteredFrame, GFrameCounter);
+#endif
         return EStateTreeRunStatus::Running;
+    }
 
     // --------------------------------------------------
     // 2. Resolve spec (NEVER trust cached handle alone)
@@ -221,6 +241,8 @@ EStateTreeRunStatus FGrantAbilityDynamicTask::Tick(
     if (Data.GrantedHandle.IsValid())
     {
         Spec = ASC->FindAbilitySpecFromHandle(Data.GrantedHandle);
+        if (!Spec && ASC->FindAbilitySpecFromHandle(Data.GrantedHandle, EConsiderPending::PendingAdd))
+            return EStateTreeRunStatus::Running; // Do not grant a duplicate while GAS holds the list lock.
     }
 
     // --------------------------------------------------
@@ -249,17 +271,21 @@ EStateTreeRunStatus FGrantAbilityDynamicTask::Tick(
 
             Data.GrantedHandle = ASC->GiveAbility(NewSpec);
             Data.bGrantedByTask = true;
-
-            return EStateTreeRunStatus::Running;
+            Spec = ASC->FindAbilitySpecFromHandle(Data.GrantedHandle);
+            // GAS can defer a grant while its ability list is locked. Only that case needs a retry.
+            if (!Spec)
+                return EStateTreeRunStatus::Running;
         }
+        else
+        {
+            // Ability already existed - reuse it. Its parameters came from whoever granted it, so this
+            // task deliberately leaves them alone rather than reaching into someone else's spec.
+            Data.GrantedHandle = Spec->Handle;
 
-        // Ability already existed - reuse it. Its parameters came from whoever granted it, so this
-        // task deliberately leaves them alone rather than reaching into someone else's spec.
-        Data.GrantedHandle = Spec->Handle;
-
-        UE_LOG(LOG_GASC_GrantAbilityTask, Verbose,
-            TEXT("'%s' was already granted to '%s'; reusing the existing spec and leaving its parameters as granted."),
-            *GetNameSafe(AbilityClass), *GetNameSafe(Pawn));
+            UE_LOG(LOG_GASC_GrantAbilityTask, Verbose,
+                TEXT("'%s' was already granted to '%s'; reusing the existing spec and leaving its parameters as granted."),
+                *GetNameSafe(AbilityClass), *GetNameSafe(Pawn));
+        }
     }
 
     // --------------------------------------------------
@@ -269,11 +295,12 @@ EStateTreeRunStatus FGrantAbilityDynamicTask::Tick(
     {
         Data.AbilityEndedDelegateHandle =
             ASC->OnAbilityEnded.AddLambda(
-                [&Data](const FAbilityEndedData& Ended)
+                [InstanceRef = Context.GetInstanceDataStructRef(*this)](const FAbilityEndedData& Ended)
                 {
-                    if (Ended.AbilitySpecHandle == Data.GrantedHandle)
+                    if (FInstanceDataAbilityData* Instance = InstanceRef.GetPtr())
                     {
-                        Data.bAbilityEnded = true;
+                        if (Ended.AbilitySpecHandle == Instance->GrantedHandle)
+                            Instance->bAbilityEnded = true;
                     }
                 });
     }
@@ -283,22 +310,42 @@ EStateTreeRunStatus FGrantAbilityDynamicTask::Tick(
     // --------------------------------------------------
     if (!Spec->IsActive())
     {
-    	// Spec->Ability is the class default object, not a live instance - it is only ever used
-    	// here to ask the class whether activation is currently allowed.
-    	const UGameplayAbility* AbilityDefault = Spec->Ability;
-    	if (!AbilityDefault)
-    	{
-    		UE_LOG(LOG_GASC_GrantAbilityTask, Error,
-    			TEXT("Ability spec for '%s' on '%s' has no ability object; cannot activate."),
-    			*GetNameSafe(AbilityClass), *GetNameSafe(Pawn));
-    		return EStateTreeRunStatus::Failed;
-    	}
-
-        if (!Data.bActivated && AbilityDefault->CanActivateAbility(Spec->Handle, ASC->AbilityActorInfo.Get(), nullptr, nullptr))
+        // GAS chooses the primary instance (when present) and performs CanActivateAbility
+        // itself. A separate CDO preflight ignores per-instance parameters and evaluates
+        // Blueprint activation conditions twice.
+        if (!Data.bActivated)
         {
-            ASC->TryActivateAbility(Spec->Handle);
-            Data.bActivated = true;
-        	return EStateTreeRunStatus::Running;
+            FGameplayTagContainer FailureTags;
+            const FDelegateHandle FailureDelegate=ASC->AbilityFailedCallbacks.AddLambda(
+                [ExpectedClass=AbilityClass.Get(),&FailureTags](const UGameplayAbility* Ability,const FGameplayTagContainer& Tags)
+                {
+                    if (Ability && Ability->GetClass()==ExpectedClass) FailureTags.AppendTags(Tags);
+                });
+            Data.bActivated = ASC->TryActivateAbility(Spec->Handle);
+            ASC->AbilityFailedCallbacks.Remove(FailureDelegate);
+            if (!Data.bActivated)
+            {
+                Data.ActivationFailureTags=FailureTags;
+                const bool OnCooldown=FailureTags.HasTagExact(GetDefault<UGameplayAbilitiesDeveloperSettings>()->ActivateFailCooldownTag);
+                Data.ActivationFailureReason=FString::Printf(TEXT("Activation rejected: %s | GAS failure tags: %s"),
+                    OnCooldown?TEXT("cooldown is active"):TEXT("GAS did not permit activation"),
+                    FailureTags.IsEmpty()?TEXT("none supplied"):*FailureTags.ToStringSimple());
+                SET_NODE_CUSTOM_TRACE_TEXT(Context, Append, TEXT("%s"), *Data.ActivationFailureReason);
+#if WITH_STATETREE_TRACE
+                UE::StateTreeTrace::OutputLogEventTrace(&Context,ELogVerbosity::Warning,TEXT("[Ability] %s | ability=%s"),*Data.ActivationFailureReason,*GetNameSafe(AbilityClass));
+#endif
+                UE_LOG(LOG_GASC_GrantAbilityTask,Verbose,TEXT("%s: %s"),*GetNameSafe(AbilityClass),*Data.ActivationFailureReason);
+            }
+#if WITH_STATETREE_TRACE
+            UE::StateTreeTrace::OutputLogEventTrace(&Context, ELogVerbosity::Log, TEXT("[Ability] Activation attempt | ability=%s | enteredFrame=%llu | frame=%llu | framesSinceEnter=%llu | success=%d"), *GetNameSafe(AbilityClass), Data.EnteredFrame, GFrameCounter, GFrameCounter - Data.EnteredFrame, Data.bActivated);
+#endif
+            UE_LOG(LOG_GASC_GrantAbilityTask, Verbose,
+                TEXT("ST ability ACTIVATE: Frame=%llu Ability=%s FramesSinceEnter=%llu Success=%s"),
+                GFrameCounter, *GetNameSafe(AbilityClass), GFrameCounter - Data.EnteredFrame,
+                Data.bActivated ? TEXT("true") : TEXT("false"));
+            if (!Data.bActivated)
+                return EStateTreeRunStatus::Failed;
+            return Data.bAbilityEnded ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Running;
         }
 
     	UE_LOG(LOG_GASC_GrantAbilityTask, Verbose,

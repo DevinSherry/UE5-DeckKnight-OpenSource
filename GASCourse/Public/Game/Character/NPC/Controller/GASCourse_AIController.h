@@ -17,5 +17,7 @@ UCLASS()
 class GASCOURSE_API AGASCourse_AIController : public AAIController
 {
 	GENERATED_BODY()
+protected:
+    virtual void OnUnPossess() override;
 	
 };

@@ -16,6 +16,7 @@ class UGASCourseProjectileMovementComp : public UProjectileMovementComponent
 	UGASCourseProjectileMovementComp();
 
 public:
+    virtual bool MoveUpdatedComponentImpl(const FVector& Delta, const FQuat& NewRotation, bool bSweep, FHitResult* OutHit=nullptr, ETeleportType Teleport=ETeleportType::None) override;
 
 	/**
 	 * Keep homing steering entirely in the horizontal plane, so the projectile holds the height it

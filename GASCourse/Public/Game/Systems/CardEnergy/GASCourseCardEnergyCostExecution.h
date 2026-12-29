@@ -20,4 +20,7 @@ public:
 	UGASCourseCardEnergyCostExecution();
 	
 	virtual void Execute_Implementation(const FGameplayEffectCustomExecutionParameters& ExecutionParams, FGameplayEffectCustomExecutionOutput& OutExecutionOutput) const override;
+	
+	UFUNCTION(BlueprintPure, Category = "Card|Cost")
+	static float CalculatedModifiedCardCost(float BaseCost, float FlatAdjustment, float CostMultiplier);
 };

@@ -7,6 +7,9 @@
 #include "GameFramework/PlayerState.h"
 #include "GASCoursePlayerState.generated.h"
 
+class UGASC_CardCombatComponent;
+class UGASC_CardSystem_EncounterManager;
+class UGASC_CardSystem_CardManager;
 class UDeckManagerComponent;
 /**
  * @class AGASCoursePlayerState
@@ -22,17 +25,23 @@ class GASCOURSE_API AGASCoursePlayerState : public APlayerState, public IAbility
 public:
 
 	AGASCoursePlayerState();
-
+	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = DeckManagement, meta = (AllowPrivateAccess = "true"))
-	TObjectPtr<UDeckManagerComponent> DeckManagerComponent;
+	TObjectPtr<UGASC_CardSystem_CardManager> PlayerCardManagerComponent;
+	
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = DeckManagement, meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UGASC_CardCombatComponent> CardCombatComponent;
 
 public:
 
 	UFUNCTION(BlueprintCallable, Category="GASCourse|PlayerState")
 	UGASCourseAbilitySystemComponent* GetGASCourseAbilitySystemComponent() const {return AbilitySystemComponent;}
 	
-	UFUNCTION(BlueprintCallable, Category="GASCourse|PlayerState")
-	UDeckManagerComponent* GetDeckManagerComponent() const {return DeckManagerComponent;}
+	UFUNCTION(BlueprintCallable, Category="GASCourse|PlayerState|CardSystem")
+	UGASC_CardSystem_CardManager* GetCardSystemCardManager() const {return PlayerCardManagerComponent;}
+	
+	UFUNCTION(BlueprintCallable, Category="GASCourse|PlayerState|CardSystem")
+	UGASC_CardCombatComponent* GetCardCombatComponent() const {return CardCombatComponent;}
 	
 	virtual UGASCourseAbilitySystemComponent* GetAbilitySystemComponent() const override;
 	

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+
 #include "Game/GameplayAbilitySystem/AttributeSets/GASCourseAttributeSet.h"
 #include "GASC_WeaponAttributeSet.generated.h"
 

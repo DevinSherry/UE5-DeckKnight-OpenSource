@@ -187,10 +187,10 @@ public:
 	 * --------------------------------------------------------------------------------------- */
 
 	UFUNCTION()
-	bool OnHitEvent(const FHitContext& HitContext);
+	bool OnHitEvent(FHitContext& HitContext);
 
 	UFUNCTION(BlueprintCallable)
-	bool SendHitRequest(const FHitContext& HitContext);
+	bool SendHitRequest(FHitContext& HitContext);
 
 	/* ---------------------------------------------------------------------------------------
 	 *  Dynamic listener registration (Blueprint)

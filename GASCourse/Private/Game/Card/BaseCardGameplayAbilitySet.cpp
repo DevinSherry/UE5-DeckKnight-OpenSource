@@ -327,14 +327,12 @@ void UBaseCardGameplayAbilitySet::GiveToAbilitySystem(UAbilitySystemComponent* A
 
 		const FGASCourseCardAbilitySet_GameplayAbility& AbilityEntry = GrantedGameplayAbilities[Loaded.SourceIndex];
 		const TSubclassOf<UGASCourseGameplayAbility> AbilityClass = Loaded.GameplayAbilityClass;
+		EGASCourseAbilitySlotType AbilitySlotType = AbilityEntry.AbilitySlotType;
 
 		if (!AbilityClass)
 		{
 			continue;
 		}
-		
-		// Choose slot tag
-		const FGameplayTag ActiveSlotTag = UGASCourseASCBlueprintLibrary::GetNextAvailableActiveAbilitySlot(ASC);
 
 		FGameplayAbilitySpec Spec(AbilityClass);
 		FGrantedCardAbilityConfig CardAbilityConfig;
@@ -358,7 +356,12 @@ void UBaseCardGameplayAbilitySet::GiveToAbilitySystem(UAbilitySystemComponent* A
 		Spec.Level = CardLevel;
 		
 		// Store slot tag in the spec (safe)
-		Spec.GetDynamicSpecSourceTags().AddTag(ActiveSlotTag);
+		// Choose slot tag
+		if (AbilitySlotType == EGASCourseAbilitySlotType::ActiveAbilitySlot)
+		{
+			const FGameplayTag ActiveSlotTag = UGASCourseASCBlueprintLibrary::GetNextAvailableActiveAbilitySlot(ASC);
+			Spec.GetDynamicSpecSourceTags().AddTag(ActiveSlotTag);
+		}
 		OwningASC->CardAbilityConfigHandles.Add(Spec.Handle, CardAbilityConfig);
 		
 		const FGameplayAbilitySpecHandle Handle = ASC->GiveAbility(Spec);

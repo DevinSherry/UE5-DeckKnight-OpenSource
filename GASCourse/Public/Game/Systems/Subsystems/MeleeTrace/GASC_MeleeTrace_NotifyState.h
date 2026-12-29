@@ -28,6 +28,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Melee Trace|Hits")
 	EGASC_MeleeHitPolicy HitPolicy = EGASC_MeleeHitPolicy::UseProjectDefault;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Melee Trace|Hits", meta=(RowType="/Script/GASCourse.GASC_HitContextData"))
+	FDataTableRowHandle HitContextRowHandle;
 
 	/** -1 uses project settings. Only used by RehitAfterDelay. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Melee Trace|Hits", meta=(ClampMin="-1"))

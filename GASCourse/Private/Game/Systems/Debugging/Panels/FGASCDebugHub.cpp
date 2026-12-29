@@ -5,6 +5,7 @@
 
 #include "Game/Systems/Debugging/Panels/FGASCDebugHub.h"
 #include "imgui.h"
+#include "imgui_internal.h"
 
 static bool bShowDebugHub = false;
 
@@ -28,6 +29,11 @@ void FGASCDebugHub::DrawDebugHub()
 	{
 		if (ImGui::Begin("Deck Knight Debug Hub", &bShowDebugHub, ImGuiWindowFlags_AlwaysAutoResize))
 		{
+            ImGui::TextWrapped("Drag a panel title bar onto the viewport docking guides to split or tab windows. Drag a docked tab away to float it.");
+            if (ImGui::Button("Reset docking layout"))
+                ImGui::DockBuilderRemoveNode(0x444B444B);
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("Undock windows in this viewport; panels and gameplay data remain open and unchanged.");
 			const int NumColumns = 4;
 			const ImVec2 ButtonSize(200, 200);
 
@@ -77,6 +83,7 @@ void FGASCDebugHub::DrawDebugHub()
 		{
 			Panel->DrawDebugPanel(bOpen);
 		}
+		Panel->DrawAuxiliaryPanels();
 	}
 }
 

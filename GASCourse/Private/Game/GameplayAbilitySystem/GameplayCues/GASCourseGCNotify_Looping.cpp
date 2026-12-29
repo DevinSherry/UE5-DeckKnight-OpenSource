@@ -43,12 +43,15 @@ void AGASCourseGCNotify_Looping::GameplayCueFinishedCallback()
 
 bool AGASCourseGCNotify_Looping::OnActive_Implementation(AActor* Target, const FGameplayCueParameters& Parameters)
 {
-	if(const AGASCourseCharacter* TargetCharacter = Cast<AGASCourseCharacter>(Target))
+	if (bUseStencilOutline)
 	{
-		if(USkeletalMeshComponent* Mesh = TargetCharacter->GetComponentByClass<USkeletalMeshComponent>())
+		if(const AGASCourseCharacter* TargetCharacter = Cast<AGASCourseCharacter>(Target))
 		{
-			Mesh->SetRenderCustomDepth(true);
-			Mesh->SetCustomDepthStencilValue(STENCIL_STATUS_BURN_OUTLINE);
+			if(USkeletalMeshComponent* Mesh = TargetCharacter->GetComponentByClass<USkeletalMeshComponent>())
+			{
+				Mesh->SetRenderCustomDepth(true);
+				Mesh->SetCustomDepthStencilValue(StencilOutlineColorIndex);
+			}
 		}
 	}
 	
@@ -61,8 +64,7 @@ bool AGASCourseGCNotify_Looping::OnRemove_Implementation(AActor* Target, const F
 	{
 		if(USkeletalMeshComponent* Mesh = TargetCharacter->GetComponentByClass<USkeletalMeshComponent>())
 		{
-			Mesh->SetRenderCustomDepth(false);
-			Mesh->SetCustomDepthStencilValue(STENCIL_NONE);
+			Mesh->SetCustomDepthStencilValue(STENCIL_DEFAULT_OUTLINE);
 		}
 	}
 	

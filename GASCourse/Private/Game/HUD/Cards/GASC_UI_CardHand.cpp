@@ -19,7 +19,7 @@ void UGASC_UI_CardHand::NativeConstruct()
 	if (AGASCoursePlayerState* PS = GetOwningPlayer()->GetPlayerState<AGASCoursePlayerState>())
 	{
 		AbilitySystemComponent = PS->GetAbilitySystemComponent();
-		DeckManager = PS->GetDeckManagerComponent();
+		CardCombatComponent = PS->GetCardCombatComponent();
 	}
 	
 	Super::NativeConstruct();
@@ -272,7 +272,7 @@ void UGASC_UI_CardHand::AddCardToHand()
 	}
 }
 
-void UGASC_UI_CardHand::AddCardToHand_WithData(UCardDataAsset* CardData)
+void UGASC_UI_CardHand::AddCardToHandFromInstanceID(FCardInstanceId CardInstanceId)
 {
 	SCOPED_NAMED_EVENT(AddCardToHand, FColor::Blue);
 	if (!CardTemplateClass)
@@ -290,40 +290,7 @@ void UGASC_UI_CardHand::AddCardToHand_WithData(UCardDataAsset* CardData)
 		}
 		CardsInHand.Add(NewCard);
 		uint32 index = CardsInHand.Num();
-		NewCard->CardData = CardData;
-		NewCard->InstantiateCardData();
-		if (CardsInHand.Num() == 1)
-		{
-			UWidgetLayoutLibrary::SlotAsCanvasSlot(NewCard)->SetZOrder(100);
-		}
-		else
-		{
-			UWidgetLayoutLibrary::SlotAsCanvasSlot(NewCard)->SetZOrder(CardsInHand.Num() + 1); 
-		}
-		
-		AddCardToHand_Event();
-	}
-}
-
-void UGASC_UI_CardHand::AddCardInstanceToHand(FCardInstance CardInstanceData)
-{
-	SCOPED_NAMED_EVENT(AddCardToHand, FColor::Blue);
-	if (!CardTemplateClass)
-	{
-		UE_LOGFMT(LogTemp, Error, "CardTemplateClass is not set in UGASC_UI_CardHand");
-		return;
-	}
-	if (UGASC_UI_CardTemplate* NewCard = CreateWidget<UGASC_UI_CardTemplate>(GetOwningPlayer(), CardTemplateClass))
-	{
-		if (!CardHandCanvas->HasChild(NewCard))
-		{
-			UCanvasPanelSlot* CardSlot = CardHandCanvas->AddChildToCanvas(NewCard);
-			CardSlot->SetAutoSize(true);
-			CardSlot->SetAlignment(FVector2D(0.0f, 0.5f));
-		}
-		CardsInHand.Add(NewCard);
-		uint32 index = CardsInHand.Num();
-		NewCard->CardInstance = CardInstanceData;
+		NewCard->CardInstanceId = CardInstanceId;
 		NewCard->InstantiateCardData();
 		if (CardsInHand.Num() == 1)
 		{

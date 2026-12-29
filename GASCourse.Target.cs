@@ -26,7 +26,12 @@ public class GASCourseTarget : TargetRules
         bUseLoggingInShipping = true;
         bUseConsoleInShipping = true;
         bUseExecCommandsInShipping = true;
-        GlobalDefinitions.Add("UE_TRACE_ENABLED=1");
+        // Linux Clang rejects a duplicate conflicting definition. UBT owns this
+        // macro there; the opt-in Insights target enables tracing with bEnableTrace.
+        if (Target.Platform != UnrealTargetPlatform.Linux)
+        {
+            GlobalDefinitions.Add("UE_TRACE_ENABLED=1");
+        }
         GlobalDefinitions.Add("ALLOW_CONSOLE_IN_SHIPPING=1");
     }
 }

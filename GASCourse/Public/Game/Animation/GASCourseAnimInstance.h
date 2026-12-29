@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Animation/AnimInstance.h"
+#include "MontageRetimingAnimInstance.h"
 #include "GameplayEffectTypes.h"
 #include "GASCourseAnimInstance.generated.h"
 
@@ -12,7 +12,7 @@ class UAbilitySystemComponent;
  * 
  */
 UCLASS(Config = Game)
-class GASCOURSE_API UGASCourseAnimInstance : public UAnimInstance
+class GASCOURSE_API UGASCourseAnimInstance : public UMontageRetimingAnimInstance
 {
 	GENERATED_BODY()
 

@@ -3,6 +3,7 @@
 #include "StateTreeExecutionContext.h"
 #include "EnhancedInputComponent.h"
 #include "Components/StateTreeComponent.h"
+#include "VisualLogger/VisualLogger.h"
 
 #include "Game/Character/Player/GASCoursePlayerCharacter.h"
 #include "Game/Character/Components/InputBuffer/GASC_InputBufferComponent.h"
@@ -172,10 +173,8 @@ void FStateTreeTask_GASCInputListener::ExitState(
                 }
             }
 
-            if (UGASC_InputBufferComponent* Buffer = StateTreeInputListener::GetInputBuffer(PC))
-            {
-                Buffer->ResetStateTreeEventQueue();
-            }
+            // The buffer is shared by linked StateTrees. Exiting one listener must not
+            // erase an interrupt queued for another listener in the same frame.
         }
 
         Data.InputBindingHandles.Reset();
@@ -196,7 +195,7 @@ EStateTreeRunStatus FStateTreeTask_GASCInputListener::Tick(
 
     FInstanceDataType& Data = Context.GetInstanceData(*this);
 
-    // Hard gate: at most one dispatch per frame from this task (optional but nice).
+    // Run one dispatch batch per frame, retaining all independently eligible actions.
     if (Data.LastDispatchFrame == GFrameCounter)
     {
         return EStateTreeRunStatus::Running;
@@ -216,18 +215,22 @@ EStateTreeRunStatus FStateTreeTask_GASCInputListener::Tick(
         return EStateTreeRunStatus::Failed;
     }
 
-	//TODO check for specific tag category buffered
-    FGameplayTag Tag;
-	FGASC_STInputEventPayload Payload;
-	if (Buffer->HasPendingInputBufferEvent())
-	{
-		if (Buffer->ConsumeQueuedStateTreeEvent(Tag, Payload))
-		{
-			Data.LastDispatchFrame = GFrameCounter;
-			ST->SendStateTreeEvent(Tag, FConstStructView::Make(Payload));
-		}
-	}
-	return EStateTreeRunStatus::Running;
+    // Drain this batch before transition selection so priority can compare all ready events.
+    // Snapshot the budget: flush delegates may enqueue new input while an event is consumed.
+    const int32 DispatchBudget = Buffer->NumPendingInputBufferEvents();
+    Data.LastDispatchFrame = GFrameCounter;
+    for (int32 Index = 0; Index < DispatchBudget; ++Index)
+    {
+        FGameplayTag Tag;
+        FGASC_STInputEventPayload Payload;
+        if (!Buffer->ConsumeQueuedStateTreeEvent(Tag, Payload))
+            break;
+        UE_VLOG_UELOG(Buffer, LOG_GASC_InputBufferComponent, Verbose,
+            TEXT("ST input DISPATCH: Frame=%llu ListenerOwner=%s Action=%s Tag=%s"),
+            GFrameCounter, *GetNameSafe(PC), *GetNameSafe(Payload.InputAction), *Tag.ToString());
+        ST->SendStateTreeEvent(Tag, FConstStructView::Make(Payload));
+    }
+    return EStateTreeRunStatus::Running;
 }
 
 #if WITH_EDITOR

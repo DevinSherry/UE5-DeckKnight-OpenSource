@@ -9,7 +9,8 @@
 /**
  * 
  */
-UCLASS()
+// Placeholder has no queries or execution logic; do not register it as an active Mass processor.
+UCLASS(Abstract)
 class GASCOURSE_API UGASCProjectileEntitySpawnerProcessor : public UMassProcessor
 {
 	GENERATED_BODY()

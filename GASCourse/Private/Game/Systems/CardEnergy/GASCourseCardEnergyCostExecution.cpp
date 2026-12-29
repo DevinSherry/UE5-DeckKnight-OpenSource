@@ -5,9 +5,7 @@
 #include "Game/GameplayAbilitySystem/GASCourseAbilitySystemComponent.h"
 #include "Game/GameplayAbilitySystem/AttributeSets/GASC_CardResourcesAttributeSet.h"
 #include "Game/GameplayAbilitySystem/GASCourseNativeGameplayTags.h"
-#include "Game/Character/Components/DeckManagerComponent/DeckManagerComponent.h"
-#include "Game/Character/Player/GASCoursePlayerState.h"
-#include "GameFramework/Character.h"
+#include "Game/Systems/CardSystem/Components/GASC_CardCombatComponent.h"
 
 struct GASCourseCardEnergyCostStatics
 {
@@ -66,39 +64,62 @@ void UGASCourseCardEnergyCostExecution::Execute_Implementation(const FGameplayEf
 	EvaluationParameters.TargetTags = TargetTags;
 	
 	
-	float CurrentCardCostOverride = 0.0f;
-	ExecutionParams.AttemptCalculateCapturedAttributeMagnitude(
-		CardEnergyCostStatics().CardEnergyCostOverrideDef, EvaluationParameters, CurrentCardCostOverride);
-	
-	if (TargetAbilitySystemComponent->HasMatchingGameplayTag(Status_CardEnergyCostOverride))
+	const float BaseCardCost = Spec->GetSetByCallerMagnitude(Data_CardCost, false, -1.0f);
+	if (!FMath::IsFinite(BaseCardCost) || BaseCardCost < 0.0f
+		|| !TargetAbilitySystemComponent->GetSet<UGASC_CardResourcesAttributeSet>())
 	{
-		OutExecutionOutput.AddOutputModifier(
-	FGameplayModifierEvaluatedData(
-		CardEnergyCostStatics().IncomingCardEnergyCostProperty,
-		EGameplayModOp::Override,
-		CurrentCardCostOverride));
+		return;
 	}
-	
-	float BaseCardCost = Spec->GetSetByCallerMagnitude(Data_CardCost, false, 0.f);
-	
-	float CardCostMultiplier = 0.0f;
-	ExecutionParams.AttemptCalculateCapturedAttributeMagnitude(
-		CardEnergyCostStatics().CardEnergyCostMultiplierDef, EvaluationParameters, CardCostMultiplier);
-	
-	float CardCostAdditive = 0.0f;
-	ExecutionParams.AttemptCalculateCapturedAttributeMagnitude(
-		CardEnergyCostStatics().CardEnergyCostAdditiveDef, EvaluationParameters, CardCostAdditive);
-	
-	bool bHasDebugIgnoreCost = false;
-	if (AGASCoursePlayerState* PS = Cast<AGASCoursePlayerState>(Cast<ACharacter>(SourceActor)->GetPlayerState()))
+
+	// Match TryCalculateEffectiveCardCost: debug ignore, then override, then modifiers.
+	float ModifiedCardCost = 0.0f;
+	if (UGASC_CardCombatComponent::DebugIgnoreCardCostEnabled())
 	{
-		bHasDebugIgnoreCost = PS->GetDeckManagerComponent()->DebugIgnoreCardCostEnabled();
+		ModifiedCardCost = 0.0f;
 	}
-	
-	float ModifiedCardCost = bHasDebugIgnoreCost ? 0.0f : (BaseCardCost + CardCostAdditive) * CardCostMultiplier;
+	else if (TargetAbilitySystemComponent->HasMatchingGameplayTag(Status_CardEnergyCostOverride))
+	{
+		float OverrideCost = 0.0f;
+		if (!ExecutionParams.AttemptCalculateCapturedAttributeMagnitude(
+			CardEnergyCostStatics().CardEnergyCostOverrideDef, EvaluationParameters, OverrideCost)
+			|| !FMath::IsFinite(OverrideCost))
+		{
+			return;
+		}
+
+		ModifiedCardCost = FMath::Max(0.0f, OverrideCost);
+	}
+	else
+	{
+		float CardCostMultiplier = 0.0f;
+		float CardCostAdditive = 0.0f;
+		if (!ExecutionParams.AttemptCalculateCapturedAttributeMagnitude(
+			CardEnergyCostStatics().CardEnergyCostMultiplierDef, EvaluationParameters, CardCostMultiplier)
+			|| !ExecutionParams.AttemptCalculateCapturedAttributeMagnitude(
+				CardEnergyCostStatics().CardEnergyCostAdditiveDef, EvaluationParameters, CardCostAdditive)
+			|| !FMath::IsFinite(CardCostMultiplier) || !FMath::IsFinite(CardCostAdditive))
+		{
+			return;
+		}
+
+		ModifiedCardCost = CalculatedModifiedCardCost(BaseCardCost, CardCostAdditive, CardCostMultiplier);
+	}
+
+	if (!FMath::IsFinite(ModifiedCardCost))
+	{
+		return;
+	}
+
+	// Emit one payment magnitude; the normal path must never overwrite an override.
 	OutExecutionOutput.AddOutputModifier(
 	FGameplayModifierEvaluatedData(
 		CardEnergyCostStatics().IncomingCardEnergyCostProperty,
 		EGameplayModOp::Override,
 		ModifiedCardCost));
+}
+
+float UGASCourseCardEnergyCostExecution::CalculatedModifiedCardCost(float BaseCost, float FlatAdjustment, float CostMultiplier)
+{
+	const float NonNegativeMultiplier = FMath::Max(0.0f, CostMultiplier);
+	return FMath::Max(0.0f, (BaseCost + FlatAdjustment) * NonNegativeMultiplier);
 }

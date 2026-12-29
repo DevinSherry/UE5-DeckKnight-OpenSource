@@ -104,6 +104,14 @@ public:
 		return MovementInputVector;
 	}
 
+    void ClearInspectionMovementInput()
+    {
+        MovementInputVector = FVector2D::ZeroVector;
+        ConsumeMovementInputVector();
+        StopJumping();
+        StopMove(FInputActionValue(FVector2D::ZeroVector));
+    }
+
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 
 	//Add GASCourseAbilitySystemComponent on PossessedBy

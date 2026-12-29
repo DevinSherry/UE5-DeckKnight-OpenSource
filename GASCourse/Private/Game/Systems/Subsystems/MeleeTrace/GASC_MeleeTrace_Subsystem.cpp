@@ -12,6 +12,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Animation/AnimSingleNodeInstance.h"
 #include "Animation/AnimMontage.h"
 #include "EngineUtils.h"
@@ -257,11 +258,12 @@ void UGASC_MeleeTrace_Subsystem::DrawDebugSweptBox(const UWorld* InWorld, FVecto
 
 
 void UGASC_MeleeTrace_Subsystem::RequestMeleeTraceWindow(AActor* Instigator,
-	const TArray<FGASC_MeleeTrace_Subsystem_Data>& Shapes, FGuid WindowId, EGASC_MeleeHitPolicy HitPolicy, float RehitDelay)
+	const TArray<FGASC_MeleeTrace_Subsystem_Data>& Shapes, FGuid WindowId, FDataTableRowHandle HitContextRowHandle, EGASC_MeleeHitPolicy HitPolicy, float RehitDelay)
 {
 	if (!IsValid(Instigator) || !WindowId.IsValid() || Windows.Contains(WindowId)) return;
 	for (FGASC_MeleeTrace_Subsystem_Data Shape : Shapes)
 	{
+		Shape.HitContextRowHandle = HitContextRowHandle;
 		Shape.HitPolicy = HitPolicy;
 		Shape.HitCooldownTime = RehitDelay;
 		RequestShapeMeleeTrace(Instigator, Shape, WindowId);
@@ -719,12 +721,22 @@ void UGASC_MeleeTrace_Subsystem::DispatchHit(const FGASC_MeleeTrace_Subsystem_Da
 {
 	AActor* Target = Hit.GetActor();
 	if (!IsValid(Target) || !IsValid(Trace.InstigatorActor)) return;
-	OnMeleeTraceHit.Broadcast(Trace.TraceId, Trace.ShapeName, Trace.Rank, Trace.Group, Hit, Trace.HitContextTags);
 	auto* InstigatorCharacter = Cast<AGASCourseCharacter>(Trace.InstigatorActor);
 	auto* TargetCharacter = Cast<AGASCourseCharacter>(Hit.GetActor());
 	if (!IsValid(InstigatorCharacter) || !IsValid(TargetCharacter)) return;
 	TWeakObjectPtr<UGASCourseAbilitySystemComponent> InstigatorASC = Cast<UGASCourseAbilitySystemComponent>(InstigatorCharacter->GetAbilitySystemComponent());
 	TWeakObjectPtr<UGASCourseAbilitySystemComponent> TargetASC = Cast<UGASCourseAbilitySystemComponent>(TargetCharacter->GetAbilitySystemComponent());
+	
+	FGameplayTagContainer HitContextTags;
+	if (Trace.HitContextRowHandle.DataTable)
+	{
+		if (const FGASC_HitContextData* HitContextData = Trace.HitContextRowHandle.DataTable->FindRow<FGASC_HitContextData>(Trace.HitContextRowHandle.RowName, TEXT("Melee Trace")))
+		{
+			HitContextTags.AppendTags(HitContextData->HitContextTags);
+		}
+	}
+	
+	OnMeleeTraceHit.Broadcast(Trace.TraceId, Trace.ShapeName, Trace.Rank, Trace.Group, Hit, HitContextTags);
 	if (!InstigatorASC.IsValid() || !TargetASC.IsValid()) return;
 	if (auto* Pipeline = GetWorld()->GetSubsystem<UGASC_ResourcePipelineSubsystem>())
 	{
@@ -734,7 +746,7 @@ void UGASC_MeleeTrace_Subsystem::DispatchHit(const FGASC_MeleeTrace_Subsystem_Da
 		Context.OptionalSourceObject = Trace.SourceMeshComponent.IsValid() ? Trace.SourceMeshComponent->GetOwner() : nullptr;
 		Context.HitTargetTagsContainer = &TargetASC->GetOwnedGameplayTags();
 		Context.HitInstigatorTagsContainer = &InstigatorASC->GetOwnedGameplayTags();
-		Context.SetOwnedHitContextTags(Trace.HitContextTags);
+		Context.SetOwnedHitContextTags(HitContextTags);
 		Context.HitResult = Hit;
 		Context.HitTimeStamp = GetWorld()->GetTimeSeconds();
 		Pipeline->OnHitEvent(Context);
@@ -745,7 +757,7 @@ void UGASC_MeleeTrace_Subsystem::DispatchHit(const FGASC_MeleeTrace_Subsystem_Da
 	Payload.Target = TargetCharacter;
 	Payload.TargetData.Add(new FGameplayAbilityTargetData_SingleTargetHit(Hit));
 	Payload.InstigatorTags.AppendTags(InstigatorASC->GetOwnedGameplayTags());
-	Payload.InstigatorTags.AppendTags(Trace.HitContextTags);
+	Payload.InstigatorTags.AppendTags(HitContextTags);
 	Payload.TargetTags.AppendTags(TargetASC->GetOwnedGameplayTags());
 	InstigatorASC->HandleGameplayEvent(Event_Gameplay_OnHit, &Payload);
 	if (TargetASC.IsValid())
@@ -843,7 +855,9 @@ TWeakObjectPtr<UMeshComponent> UGASC_MeleeTrace_Subsystem::GetMeshComponent(cons
 			if (!IsValid(Component) || Seen.Contains(Component)) continue;
 			Seen.Add(Component);
 			if (Component->IsA<UStaticMeshComponent>() || Component->IsA<USkeletalMeshComponent>())
-				if (auto* Mesh = Cast<UMeshComponent>(Component); Matches(Mesh))
+			{
+				auto* Mesh = Cast<UMeshComponent>(Component);
+				if (Matches(Mesh))
 				{
 					if (Match && Match != Mesh)
 					{
@@ -853,6 +867,20 @@ TWeakObjectPtr<UMeshComponent> UGASC_MeleeTrace_Subsystem::GetMeshComponent(cons
 					}
 					Match = Mesh;
 				}
+				else if (Data.MeshComponentNameOrTag.IsNone() || Mesh->GetFName() == Data.MeshComponentNameOrTag || Mesh->ComponentHasTag(Data.MeshComponentNameOrTag))
+				{
+					const auto* Static = Cast<UStaticMeshComponent>(Mesh);
+					TArray<FString> AvailableSockets;
+					for (FName Socket : Mesh->GetAllSocketNames()) AvailableSockets.Add(Socket.ToString());
+					UE_LOG(LOG_GASC_MeleeTraceSubsystem, Warning,
+						TEXT("Melee weapon candidate rejected: Attachment=%s Component=%s Asset=%s Start=%s (%s) End=%s (%s) Orientation=%s Instance=%d (%s). Available sockets: [%s]. Attachment sockets belong to the character; trace sockets must exist on the weapon asset."),
+						*Data.WeaponAttachmentSocket.ToString(), *Mesh->GetName(), *GetPathNameSafe(Static ? Static->GetStaticMesh() : nullptr),
+						*Start.ToString(), Mesh->DoesSocketExist(Start) ? TEXT("found") : TEXT("missing"),
+						*End.ToString(), Mesh->DoesSocketExist(End) ? TEXT("found") : TEXT("missing"),
+						Data.UsesOrientationSocket() && !Mesh->DoesSocketExist(Data.OrientationSocket) ? TEXT("missing") : TEXT("valid/unused"),
+						Data.MeshInstanceIndex, HasTraceInstance(Mesh, Data.MeshInstanceIndex) ? TEXT("valid") : TEXT("missing"), *FString::Join(AvailableSockets, TEXT(", ")));
+				}
+			}
 			for (USceneComponent* Child : Component->GetAttachChildren()) if (IsValid(Child)) Pending.Add(Child);
 		}
 		return Match;
@@ -897,7 +925,6 @@ FGASC_MeleeTrace_Subsystem_Data UGASC_MeleeTrace_Subsystem::CreateShapeDataFromR
 	TraceData.ShapeName = RowData.ShapeName;
 	TraceData.Rank = RowData.Rank;
 	TraceData.Group = RowData.Group;
-	TraceData.HitContextTags = RowData.HitContextTags;
 	TraceData.LocalOffset = RowData.LocalOffset;
 	TraceData.RotationOffset = RowData.RotationOffset;
 	TraceData.bAlignToSocketSegment = RowData.bAlignToSocketSegment;
@@ -959,7 +986,3 @@ FGASC_MeleeTrace_Subsystem_Data UGASC_MeleeTrace_Subsystem::CreateShapeDataFromR
 	}
 	return TraceData;
 }
-
-
-
-

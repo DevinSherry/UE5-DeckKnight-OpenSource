@@ -84,6 +84,8 @@ UE_DEFINE_GAMEPLAY_TAG(DamageType_Physical, "Damage.Type.Physical")
 UE_DEFINE_GAMEPLAY_TAG(DamageType_Elemental, "Damage.Type.Elemental")
 UE_DEFINE_GAMEPLAY_TAG(DamageType_Elemental_Fire, "Damage.Type.Elemental.Fire")
 UE_DEFINE_GAMEPLAY_TAG(DamageType_Healing, "Damage.Type.Healing")
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(DamageInstance_AoE, "Damage.Instance.AoE",
+    "Identifies damage or healing submitted by an Area of Effect instance; propagated through the resource modification pipeline and its debug context.")
 
 UE_DEFINE_GAMEPLAY_TAG(Event_Gameplay, "Event.Gameplay")
 UE_DEFINE_GAMEPLAY_TAG(Event_OnDeath, "Event.Gameplay.OnDeath")
@@ -127,3 +129,15 @@ UE_DEFINE_GAMEPLAY_TAG_COMMENT(Weapon_Bow_BlockArrowRegeneration, "Status.Weapon
 
 
 FGASCourseNativeGameplayTags FGASCourseNativeGameplayTags::GameplayTags;
+
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Gameplay_AreaOfEffect_Telegraph, "Event.Gameplay.AreaOfEffect.Telegraph", "AoE Telegraph notification with instance context.");
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Gameplay_AreaOfEffect_Activation, "Event.Gameplay.AreaOfEffect.Activation", "AoE Activation notification with instance context.");
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Gameplay_AreaOfEffect_Pulse, "Event.Gameplay.AreaOfEffect.Pulse", "AoE Pulse notification with instance context.");
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Gameplay_AreaOfEffect_Ended, "Event.Gameplay.AreaOfEffect.Ended", "AoE Ended notification with instance context.");
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Gameplay_AreaOfEffect_OwnershipChanged, "Event.Gameplay.AreaOfEffect.OwnershipChanged", "AoE OwnershipChanged notification with instance context.");
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Gameplay_AreaOfEffect_Enter, "Event.Gameplay.AreaOfEffect.Enter", "AoE Enter notification with instance context.");
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Gameplay_AreaOfEffect_Exit, "Event.Gameplay.AreaOfEffect.Exit", "AoE Exit notification with instance context.");
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Gameplay_AreaOfEffect_SelectedTarget, "Event.Gameplay.AreaOfEffect.SelectedTarget", "AoE SelectedTarget notification with instance context.");
+
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(Data_Proximity_Strength, "Data.Proximity.Strength", "Normalized AoE proximity strength for SetByCaller magnitudes.");
+UE_DEFINE_GAMEPLAY_TAG_COMMENT(Status_AoE_ExampleUtility, "Status.AoE.ExampleUtility", "Status applied by the AoE utility-field example.");

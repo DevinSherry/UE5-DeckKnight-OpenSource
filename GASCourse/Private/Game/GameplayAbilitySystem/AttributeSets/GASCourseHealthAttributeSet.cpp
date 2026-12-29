@@ -149,6 +149,7 @@ void UGASCourseHealthAttributeSet::PostGameplayEffectExecute(const FGameplayEffe
 	const bool bIsDamageOverTime   = AssetTags.HasTagExact(Data_DamageOverTime);
 	const bool bDamageResisted     = AssetTags.HasTagExact(Data_DamageResisted);
 	const bool bLifeSteal          = AssetTags.HasTagExact(Data_HealingLifeSteal);
+	const bool bInvulnerable       = AssetTags.HasTagExact(Status_Invulnerable_Damage);
 
 	FGameplayTag DamageTypeTag;
 	for (const FGameplayTag& Tag : AssetTags)
@@ -178,6 +179,11 @@ void UGASCourseHealthAttributeSet::PostGameplayEffectExecute(const FGameplayEffe
 		}
 		
 		if (LocalDamage <= 0.0f && !bDamageResisted)
+		{
+			goto ClampHealth;
+		}
+		
+		if (bInvulnerable)
 		{
 			goto ClampHealth;
 		}
@@ -243,7 +249,7 @@ void UGASCourseHealthAttributeSet::PostGameplayEffectExecute(const FGameplayEffe
 			}
 			HitCtx.HitTimeStamp            = World->GetTimeSeconds();
 			HitCtx.OptionalSourceObject    = Cast<AActor>(ContextHandle.GetSourceObject());
-			HitCtx.HitContextTagsContainer = &AssetTags;
+			HitCtx.HitContextTagsContainer = AssetTags;
 
 			ModContext.HitContext = HitCtx;
 
@@ -372,7 +378,7 @@ void UGASCourseHealthAttributeSet::PostGameplayEffectExecute(const FGameplayEffe
 				}
 				HitCtx.HitTimeStamp            = World->GetTimeSeconds();
 				HitCtx.OptionalSourceObject    = Cast<AActor>(ContextHandle.GetSourceObject());
-				HitCtx.HitContextTagsContainer = &AssetTags;
+				HitCtx.HitContextTagsContainer = AssetTags;
 
 				ModContext.HitContext = HitCtx;
 

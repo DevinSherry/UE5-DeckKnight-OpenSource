@@ -3,6 +3,7 @@
 
 #include "Game/Character/NPC/GASCourseNPC_Base.h"
 #include "Game/Character/Components/Health/GASC_HealthComponent.h"
+#include "Components/WidgetComponent.h"
 
 AGASCourseNPC_Base::AGASCourseNPC_Base(const FObjectInitializer& ObjectInitializer) :
 Super(ObjectInitializer)
@@ -23,6 +24,18 @@ void AGASCourseNPC_Base::PossessedBy(AController* NewController)
 
 void AGASCourseNPC_Base::BeginPlay()
 {
+	// SCS components exist before ReceiveBeginPlay creates/assigns the health widget.
+	if (bOptimizeHealthBarPresentation)
+	{
+		TInlineComponentArray<UWidgetComponent*> Widgets(this);
+		for (UWidgetComponent* Component : Widgets)
+		{
+			if (Component->GetFName() == HealthBarComponentName)
+			{
+				Component->ComponentTags.AddUnique(TEXT("ScreenWidget.OptimizePresentation"));
+			}
+		}
+	}
 	Super::BeginPlay();
 }
 

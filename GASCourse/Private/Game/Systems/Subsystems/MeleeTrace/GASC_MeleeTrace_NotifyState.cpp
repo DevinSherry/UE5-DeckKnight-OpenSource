@@ -72,7 +72,7 @@ void UGASC_MeleeTrace_NotifyState::NotifyBegin(USkeletalMeshComponent* MeshComp,
 	if (Shapes.IsEmpty() && !PreviewWeapon) return;
 
 	const FGuid WindowId = FGuid::NewGuid();
-	Subsystem->RequestMeleeTraceWindow(MeshComp->GetOwner(), Shapes, WindowId, HitPolicy, HitCooldown);
+	Subsystem->RequestMeleeTraceWindow(MeshComp->GetOwner(), Shapes, WindowId, HitContextRowHandle, HitPolicy, HitCooldown);
 	Subsystem->SetNotifyPreviewWeapon(WindowId, PreviewWeapon);
 	const auto* Event = EventReference.GetNotify();
 	Subsystem->SetNotifyPreviewContext(WindowId, MeshComp, EventReference.GetSourceObject(), Event->GetTime(), Event->GetTime() + Event->GetDuration());

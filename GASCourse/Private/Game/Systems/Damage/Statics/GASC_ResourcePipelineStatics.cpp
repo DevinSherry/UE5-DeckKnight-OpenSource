@@ -16,12 +16,18 @@ FGameplayTagContainer UGASC_ResourcePipelineStatics::GetHitInstigatorTags(const 
 
 FGameplayTagContainer UGASC_ResourcePipelineStatics::GetHitContextTags(const FHitContext& Context)
 {
-	return Context.HitContextTagsContainer ? *Context.HitContextTagsContainer : FGameplayTagContainer();
+	return Context.HitContextTagsContainer;
+}
+
+bool UGASC_ResourcePipelineStatics::HasHitResultData(const FHitResult& HitResult)
+{
+	// Blocking describes collision response, not whether the query supplied target data.
+	return HitResult.bBlockingHit || HitResult.HasValidHitObjectHandle() || HitResult.GetComponent() != nullptr;
 }
 
 FHitResult UGASC_ResourcePipelineStatics::GetHitResultCopy(const FHitContext& Context)
 {
-	return Context.HitResult.bBlockingHit ? Context.HitResult : FHitResult();
+	return Context.HitResult;
 }
 
 /* ----- FDamageModificationContext helpers ----- */
@@ -47,16 +53,12 @@ FGameplayTagContainer UGASC_ResourcePipelineStatics::GetHitInstigatorTagsFromDam
 
 FGameplayTagContainer UGASC_ResourcePipelineStatics::GetHitContextTagsFromDamageContext(const FResourceModificationContext& ResourceModContext)
 {
-	return (ResourceModContext.HitContext.HitContextTagsContainer)
-		? *ResourceModContext.HitContext.HitContextTagsContainer
-		: FGameplayTagContainer();
+	return ResourceModContext.HitContext.HitContextTagsContainer;
 }
 
 FHitResult UGASC_ResourcePipelineStatics::GetHitResultCopyFromDamageContext(const FResourceModificationContext& ResourceModContext)
 {
-	return (ResourceModContext.HitContext.HitResult.bBlockingHit)
-		? ResourceModContext.HitContext.HitResult
-		: FHitResult();
+	return ResourceModContext.HitContext.HitResult;
 }
 
 bool UGASC_ResourcePipelineStatics::RegisterActorOnHit(AActor* Listener, EHitEventType HitEvent, FOnHitApplied_Event Callback)
@@ -96,6 +98,20 @@ bool UGASC_ResourcePipelineStatics::UnRegisterActorOnHit(AActor* Listener, EHitE
 	
 	UE_LOGFMT(LOG_GASC_ResourcePipelineSubsystem, Warning, "Unable to obtain World in function {0}; therefore unable to obtain damage pipeline subsystem.", 
 	__FUNCTION__);
+	return false;
+}
+
+bool UGASC_ResourcePipelineStatics::SendHitRequest(const AActor* Instigator, FHitContext HitContext)
+{
+	if (UWorld* World = Instigator->GetWorld())
+	{
+		if (UGASC_ResourcePipelineSubsystem* DamagePipelineSubsystem = World->GetSubsystem<UGASC_ResourcePipelineSubsystem>())
+		{
+			DamagePipelineSubsystem->SendHitRequest(HitContext);
+			return true;
+		}
+	}
+	
 	return false;
 }
 

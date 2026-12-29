@@ -106,8 +106,9 @@ void FGASC_PlayerDeckManagerPanel::DrawDebugPanel(bool& bOpen)
 				continue;
 			}
 
-			DeckManagerComponent = PlayerState->GetDeckManagerComponent();
-			bDebugIgnoreCardCosts = DeckManagerComponent->DebugIgnoreCardCostEnabled();
+			//TODO - Replace with player card manager component
+			//DeckManagerComponent = PlayerState->GetDeckManagerComponent();
+			//bDebugIgnoreCardCosts = DeckManagerComponent->DebugIgnoreCardCostEnabled();
 		}
 	}
 	
@@ -395,6 +396,7 @@ TArray<FAssetData> FGASC_PlayerDeckManagerPanel::CacheCardAssets()
 			continue;
 		}
 
+		/*
 		DeckManagerComponent = PlayerState->GetDeckManagerComponent();
 		if (!DeckManagerComponent)
 		{
@@ -402,6 +404,7 @@ TArray<FAssetData> FGASC_PlayerDeckManagerPanel::CacheCardAssets()
 		}
 
 		DeckManagerComponent->FindAllCards(CardAssets);
+		*/
 	}
 
 	return CardAssets;

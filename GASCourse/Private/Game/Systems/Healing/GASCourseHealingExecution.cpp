@@ -76,6 +76,8 @@ void UGASCourseHealingExecution::Execute_Implementation(
 	GASCourseContext->ResourceModLogEntry.HitInstigatorTagsContainer.AppendTags(Spec.CapturedSourceTags.GetActorTags());
 	GASCourseContext->ResourceModLogEntry.HitTargetTagsContainer.AppendTags(Spec.CapturedTargetTags.GetActorTags());
 	GASCourseContext->ResourceModLogEntry.HitContextTagsContainer.AddTag(DamageType_Healing);
+    if (Spec.DynamicGrantedTags.HasTagExact(DamageInstance_AoE))
+        GASCourseContext->ResourceModLogEntry.HitContextTagsContainer.AddTag(DamageInstance_AoE);
 	if (Spec.DynamicGrantedTags.HasTagExact(Data_HealingLifeSteal))
 	{
 		GASCourseContext->ResourceModLogEntry.HitContextTagsContainer.AddTag(Data_HealingLifeSteal);

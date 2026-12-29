@@ -40,17 +40,23 @@ bool FGASCGameplayTagQueryCondition::TestCondition(FStateTreeExecutionContext& C
 	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 	
 	const FGameplayTagContainer TagContainer = GetTagContainer(InstanceData);
-	if (TagContainer.IsEmpty() && !InstanceData.bUseAlternateTagContainer)
+	const bool bEmptyActorTags=TagContainer.IsEmpty() && !InstanceData.bUseAlternateTagContainer;
+	const bool bResult=!bEmptyActorTags && (InstanceData.TagQuery.Matches(TagContainer) ^ bInvert);
+#if WITH_STATETREE_TRACE
+	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(StateTreeDebugChannel))
 	{
-		return false;
+		TArray<FString> QueryTags;
+		for (const FGameplayTag& Tag:InstanceData.TagQuery.GetGameplayTagArray()) QueryTags.Add(Tag.ToString());
+		SET_NODE_CUSTOM_TRACE_TEXT(Context, Append, TEXT("Tag source: %s\nActor: %s\nInput tags: %s\nQuery: %s\nQuery tags: %s\nInverted: %s\nResult: %s%s")
+			, InstanceData.bUseAlternateTagContainer?TEXT("AlternativeTagContainer"):TEXT("Actor ability-system owned tags")
+			, *GetPathNameSafe(InstanceData.ActorToCheck)
+			, *UE::StateTree::DescHelpers::GetGameplayTagContainerAsText(TagContainer).ToString()
+			, *UE::StateTree::DescHelpers::GetGameplayTagQueryAsText(InstanceData.TagQuery).ToString()
+			, *FString::Join(QueryTags,TEXT(", "))
+			, bInvert?TEXT("true"):TEXT("false"), bResult?TEXT("Passed"):TEXT("Failed")
+			, bEmptyActorTags?TEXT(" (no actor tags available)"):TEXT(""));
 	}
-
-	const bool bResult = InstanceData.TagQuery.Matches(TagContainer) ^ bInvert;
-
-	SET_NODE_CUSTOM_TRACE_TEXT(Context, Override, TEXT("%s'%s' matches %s")
-		, *UE::StateTree::DescHelpers::GetInvertText(bInvert, EStateTreeNodeFormatting::Text).ToString()
-		, *UE::StateTree::DescHelpers::GetGameplayTagContainerAsText(TagContainer).ToString()
-		, *UE::StateTree::DescHelpers::GetGameplayTagQueryAsText(InstanceData.TagQuery).ToString());
+#endif
 
 	return bResult;
 }

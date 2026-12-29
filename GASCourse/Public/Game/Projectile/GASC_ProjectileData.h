@@ -3,6 +3,7 @@
 #pragma once
 
 #include "GameplayTagContainer.h"
+#include "Curves/CurveVector.h"
 #include "Engine/DataAsset.h"
 #include "Game/Systems/Damage/Pipeline/GASC_ResourcePipelineTypes.h"
 #include "StructUtils/InstancedStruct.h"
@@ -28,6 +29,14 @@ enum class EProjectileEventType : uint8
 	OnProjectileExpire UMETA(DisplayName="On Projectile Expired"),
 	OnProjectileRicochet UMETA(DisplayName="On Projectile Ricochet"),
 	OnProjectilePierce UMETA(DisplayName="On Projectile Pierce")
+};
+
+UENUM(Blueprintable)
+enum class EProjectileResourceModificationType : uint8
+{
+	Add UMETA(DisplayName="Add"),
+	Multiply UMETA(DisplayName="Multiply"),
+	Override UMETA(DisplayName="Override"),
 };
 
 USTRUCT()
@@ -103,6 +112,18 @@ struct FProjectileVisualsFragment : public  FProjectileFragmentBase
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|Visual", meta=(EditCondition="!ProjectileMesh.IsNull()", EditConditionHides))
 	FTransform ProjectileTrailTransformOverride;
 	
+	/** 
+	 * If true, the scale of the projectile trail will come from this curve, and not from ProjectileTrailTransformOverride.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|Visual")
+	bool bScaleProjectileTrailWithCurve = false;
+	
+	/** *
+	 * Overrides over time the scale of ProjectileTrailVFX; ignores the scale derived from ProjectileTrailTransformOverride.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|Visual", meta=(EditCondition="bScaleProjectileTrailWithCurve", EditConditionHides))
+	FRuntimeVectorCurve ProjectileTrailScaleCurve;
+	
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|Visual")
 	TSoftObjectPtr<UNiagaraSystem> ProjectileImpactVFX;
 	
@@ -157,14 +178,26 @@ struct FProjectileCollisionFragment : public FProjectileFragmentBase
 {
 	GENERATED_BODY()
 	
-	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|Collision")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|Collision", meta=(EditCondition="!bDriveCapsuleShapeByCurve", EditConditionHides))
 	float ProjectileCollisionRadius = 10.0f;
 	
-	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|Collision")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|Collision", meta=(EditCondition="!bDriveCapsuleShapeByCurve", EditConditionHides))
 	float ProjectileCollisionHalfHeight = 10.0f;
 	
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|Collision")
 	bool bCollisionProfileOverride = false;
+	
+	/** 
+	 * Drive the capsule radius and half height size based on vector runtime curve, using X & Y axis to drive the radius and half height respectively.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|Collision")
+	bool bDriveCapsuleShapeByCurve = false;
+	
+	/** *
+	 * Use the X & Y axis to drive the capsule radius and capsule half height respectively. Z is ignored. 
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|Collision", meta=(EditCondition="bDriveCapsuleShapeByCurve", EditConditionHides))
+	FRuntimeVectorCurve CollisionCurve;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Projectile|Collision", meta=(EditCondition = "bCollisionProfileOverride", EditConditionHides, GetOptions="GetCollisionProfileOptions"))
 	FName CollisionProfileName;
@@ -195,7 +228,7 @@ struct FProjectileMovementFragment : public FProjectileFragmentBase
 	 * projectile, with higher values resulting in faster travel and potentially covering
 	 * greater distances within a shorter period.
 	 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|Movement")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|Movement", meta=(EditCondition="!bDriveProjectileSpeedWithCurve", EditConditionHides))
 	float ProjectileInitialSpeed = 1000.0f;
 
 	/**
@@ -211,8 +244,30 @@ struct FProjectileMovementFragment : public FProjectileFragmentBase
 	 * this property enables precise control over balance, realism, and intended functionality of
 	 * the projectile's behavior within the game environment.
 	 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|Movement")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|Movement", meta=(EditCondition="!bDriveProjectileSpeedWithCurve", EditConditionHides))
 	float ProjectileMaxSpeed = 1000.0f;
+	
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|Movement", meta=(EditCondition="!bDriveProjectileSpeedWithCurve", EditConditionHides))
+	bool bUseAccelerationCurve = false;
+	
+	/** 
+	* Runtime float curve used to drive the acceleration from ProjectileInitialSpeed to ProjectileMaxSpeed. This should be a curve that works within a 0-1 range, used as an alpha.
+	*/
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|Movement", meta=(EditCondition="bUseAccelerationCurve", EditConditionHides))
+	FRuntimeFloatCurve AccelerationCurve;
+	
+	/** 
+	 * When true, ignore ProjectileInitialSpeed & ProjectileMaxSpeed and explicitly drive the speed of the projectile with a runtime curve.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|Movement", meta=(EditCondition="!bUseAccelerationCurve", EditConditionHides))
+	bool bDriveProjectileSpeedWithCurve = false;
+	
+	/** 
+	 * Runtime curve that drives the explicit speed of the projectile over time. Can be values outside of then 0-1 range and should not be treated as an alpha.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|Movement", meta=(EditCondition="bDriveProjectileSpeedWithCurve", EditConditionHides))
+	FRuntimeFloatCurve ProjectileSpeedCurve;
+	
 
 	/**
 	 * @brief Determines whether gravity affects the projectile's movement.
@@ -250,6 +305,26 @@ struct FProjectileMovementFragment : public FProjectileFragmentBase
 };
 
 USTRUCT(BlueprintType)
+struct FProjectileAoERuntimeFragment : public FProjectileFragmentBase
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Projectile|AoE") TSoftObjectPtr<class UGASC_AoEDefinition> Definition;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Projectile|AoE") EProjectileEventType EventType = EProjectileEventType::OnProjectileSpawn;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Projectile|AoE") float EvaluationLevel = 1.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Projectile|AoE") bool bTrail = false;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Projectile|AoE") float TrailDistance = 150.f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Projectile|AoE") float TrailInterval = 0.2f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Projectile|AoE") int32 MaxPatches = 32;
+};
+
+USTRUCT(BlueprintType)
+struct FProjectileDefensiveFieldFragment : public FProjectileFragmentBase
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Projectile|AoE") bool bBypassFields = false;
+};
+
+USTRUCT(BlueprintType)
 struct FProjectileParabolicMovementFragment : public FProjectileFragmentBase
 {
 	GENERATED_BODY()
@@ -267,7 +342,7 @@ struct FProjectileGameplayEffectData
 	 * @brief Represents the type or category of an event within the system.
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|GameplayEffect")
-	EProjectileEventType EventType;
+	EProjectileEventType EventType = EProjectileEventType::OnProjectileSpawn;
 
 	/**
 	 * @brief Represents the gameplay effect applied to a target entity within the game.
@@ -484,10 +559,38 @@ struct FProjectileHitEvent
 	
 	// Appends the instigator actors' gameplay tags to pass along in the payload
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|HitEvent")
-	FGameplayTagContainer AdditionalInstigatorTags;
+	FGameplayTagContainer HitContextTags;
 	
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|HitEvent")
-	bool bSendEventtoStateTree = true;
+	bool bSendHitReactionRequest = true;
+};
+
+USTRUCT(BlueprintType)
+struct FProjectileResourceModificationMapping
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|ResourceModification")
+	FScalableFloat ResourceAmount;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|ResourceModification")
+	EProjectileResourceModificationType ResourceModificationType;
+};
+
+/** A tag-query condition and its corresponding resource modification operation. */
+USTRUCT(BlueprintType)
+struct FProjectileResourceModificationRule
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|ResourceModification")
+	FGameplayTagQuery TagQuery;
+	
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|ResourceModification")
+	FScalableFloat ResourceAmount;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|ResourceModification")
+	EProjectileResourceModificationType ResourceModificationType = EProjectileResourceModificationType::Add;
 };
 
 USTRUCT(BlueprintType)
@@ -515,6 +618,9 @@ struct FProjectileDamageFragment : public FProjectileFragmentBase
 	
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|Damage")
 	FProjectileHitEvent OnHitEvent;
+	
+	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|Damage")
+	TArray<FProjectileResourceModificationRule> ResourceModifications;
 };
 
 USTRUCT(BlueprintType)
@@ -696,7 +802,7 @@ struct FProjectileAOESpawnData
 	TObjectPtr<UGASC_AreaOfEffectData> AOEClass;
 	
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|AOESpawn")
-	EProjectileEventType EventType;
+	EProjectileEventType EventType = EProjectileEventType::OnProjectileSpawn;
 	
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Projectile|AOESpawn")
 	bool bSpawnAtInstigatorLocation = true;
@@ -747,4 +853,12 @@ public:
 	TArray<FName> GetCollisionProfileOptions() const;
 #endif
 	
+};
+
+USTRUCT(BlueprintType)
+struct GASCOURSE_API FProjectileAoEAncestryFragment : public FProjectileFragmentBase
+{
+    GENERATED_BODY()
+    UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="AoE") int32 Generation=0;
+    UPROPERTY(EditAnywhere,BlueprintReadWrite,Category="AoE") FGuid Ancestry;
 };

@@ -3,6 +3,8 @@
 
 #include "Game/Character/Components/DeckManagerComponent/DeckManagerComponent.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Game/Input/GASC_InputDiagnostics.h"
+#include "UObject/Stack.h"
 
 namespace GASCourse_DeckManagerComponentCVars
 {
@@ -77,6 +79,11 @@ bool UDeckManagerComponent::ActivateCardByInstanceID(const FGuid& CardInstanceID
 
 FCardInstance UDeckManagerComponent::DrawCardInstance()
 {
+	if (GASCInputDiagnostics::IsEnabled())
+	{
+		UE_LOG(LogTemp, Display, TEXT("[DeckInput] DrawCard Frame=%llu Owner=%s ScriptStack=%s"),
+			GFrameCounter, *GetPathNameSafe(GetOwner()), *FFrame::GetScriptCallstack());
+	}
 	FCardInstance CardInstanceToDraw;
 	if (ActiveDeckInstance.IsEmpty())
 	{

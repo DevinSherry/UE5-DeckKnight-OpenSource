@@ -2,6 +2,7 @@
 
 
 #include "Game/GameplayAbilitySystem/GASCourseGameplayAbility.h"
+#include "Game/Systems/AoE/GASC_AoERuntime.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "Game/GameplayAbilitySystem/GASCourseNativeGameplayTags.h"
@@ -85,9 +86,22 @@ AGASCoursePlayerCharacter* UGASCourseGameplayAbility::GetGASCouresPlayerCharacte
 	return (CurrentActorInfo ? Cast<AGASCoursePlayerCharacter>(CurrentActorInfo->AvatarActor.Get()) : nullptr);
 }
 
-void UGASCourseGameplayAbility::TryActivateAbilityOnSpawn(const FGameplayAbilityActorInfo* ActorInfo,
-	const FGameplayAbilitySpec& Spec) const
+FGameplayTagContainer UGASCourseGameplayAbility::GetDynamicAbilityTags() const
 {
+	if (CurrentSpecHandle.IsValid())
+	{
+		return GetAbilitySystemComponentFromActorInfo()->FindAbilitySpecFromHandle(CurrentSpecHandle)->GetDynamicSpecSourceTags();
+	}
+	
+	return FGameplayTagContainer();
+}
+
+void UGASCourseGameplayAbility::TryActivateAbilityOnSpawn(const FGameplayAbilityActorInfo* ActorInfo,
+                                                          const FGameplayAbilitySpec& Spec) const
+{
+    // AoE grants explicitly activate after recording their handles for cleanup. Respect that fragment's policy.
+    if (Cast<UGASC_AoEInstance>(Spec.SourceObject.Get()))
+        return;
 	if (InstancingPolicy == EGameplayAbilityInstancingPolicy::InstancedPerExecution)
 	{
 		return;
@@ -160,25 +174,29 @@ void UGASCourseGameplayAbility::OnGiveAbility(const FGameplayAbilityActorInfo* A
 {
 	Super::OnGiveAbility(ActorInfo, Spec);
 	K2_OnAbilityAdded();
-	TryActivateAbilityOnSpawn(ActorInfo, Spec);
+	
 	
 	// GAS routes this through the class default object whenever the spec has no primary instance
 	// yet, so the copy below no-ops in that case rather than rewriting class defaults; PreActivate
 	// picks up the slack. See ApplyAbilityParamsFromSourceObject.
 	ApplyAbilityParamsFromSourceObject(Spec);
 
+	/*
 	if (GetAbilitySlot() == EGASCourseAbilitySlotType::EmptySlot)
 	{
 		return;
 	}
+	*/
+	
 	ConfigureAbilityFromGrantedSpec(Spec);
+	TryActivateAbilityOnSpawn(ActorInfo, Spec);
 	
 	FGameplayEventData OnAbilityGranted;
 	OnAbilityGranted.EventTag = Event_Gameplay_OnAbilityGranted;
-	OnAbilityGranted.Instigator = GetAvatarActorFromActorInfo();
-	OnAbilityGranted.Target = GetAvatarActorFromActorInfo();
+	OnAbilityGranted.Instigator = ActorInfo->AvatarActor.Get();
+	OnAbilityGranted.Target = ActorInfo->AvatarActor.Get();
 	OnAbilityGranted.OptionalObject = this;
-	GetAbilitySystemComponentFromActorInfo()->HandleGameplayEvent(Event_Gameplay_OnAbilityGranted, &OnAbilityGranted);
+	ActorInfo->AbilitySystemComponent->HandleGameplayEvent(Event_Gameplay_OnAbilityGranted, &OnAbilityGranted);
 }
 
 void UGASCourseGameplayAbility::OnRemoveAbility(
@@ -293,6 +311,7 @@ void UGASCourseGameplayAbility::EndAbility(const FGameplayAbilitySpecHandle Hand
 	}
 
 	// No config found, just end normally.
+	ASC->ClearAbility(Handle);
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
@@ -345,7 +364,25 @@ void UGASCourseGameplayAbility::ApplyCost(const FGameplayAbilitySpecHandle Handl
 FGameplayEffectContextHandle UGASCourseGameplayAbility::MakeEffectContext(const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActorInfo* ActorInfo) const
 {
-	return Super::MakeEffectContext(Handle, ActorInfo);
+	FGameplayEffectContextHandle Context = FGameplayEffectContextHandle(UAbilitySystemGlobals::Get().AllocGameplayEffectContext());
+	Context.SetAbility(this);
+
+	if (ensure(ActorInfo))
+	{
+		// By default use the owner and avatar as the instigator and causer
+		Context.AddInstigator(ActorInfo->OwnerActor.Get(), ActorInfo->AvatarActor.Get());
+
+		// Pass along the source object to the effect
+		if (UAbilitySystemComponent* AbilitySystemComponent = ActorInfo->AbilitySystemComponent.Get())
+		{
+			if (FGameplayAbilitySpec* AbilitySpec = AbilitySystemComponent->FindAbilitySpecFromHandle(Handle))
+			{
+				Context.AddSourceObject(ActorInfo->AvatarActor.Get());
+			}
+		}
+	}
+
+	return Context;
 }
 
 void UGASCourseGameplayAbility::ApplyAbilityTagsToGameplayEffectSpec(FGameplayEffectSpec& Spec,

@@ -13,6 +13,7 @@
 #include "Game/Systems/Subsystems/MeleeTrace/Settings/GASC_MeleeSubsystem_Settings.h" 
 #include "GASC_MeleeTrace_Subsystem.generated.h"
 
+struct FGASC_HitContextData;
 struct FGASC_MeleeActorFrame;
 class FGASC_RewindGhostRenderer;
 
@@ -58,21 +59,26 @@ struct FGASC_MeleeTrace_TraceShapeData : public FTableRowBase
 	
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Melee Trace|Socket Data")
 	FName StartSocket = FName("WeaponTrace_Start");
+	
 	/** Character socket to find the attached weapon under. None preserves automatic weapon lookup.
 	 * Requires a static/skeletal mesh with the trace sockets; use MeshComponentNameOrTag to disambiguate. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Melee Trace|Socket Data", meta=(EditCondition="TraceObject == EGASC_MeleeTrace_TraceObject::Weapon", DisplayName="Weapon Attachment Socket"))
 	FName WeaponAttachmentSocket = NAME_None;
+	
 	/** Instance to trace on an InstancedStaticMeshComponent. Ignored for ordinary mesh components. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Melee Trace|Socket Data", meta=(ClampMin="0"))
 	int32 MeshInstanceIndex = 0;
+	
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Melee Trace|Socket Data")
 	EGASC_MeleeSocketMode SocketMode = EGASC_MeleeSocketMode::StartAndEnd;
+	
 	/** Align this part of the authored shape to each socket/segment sample, after RotationOffset. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Melee Trace|Socket Data")
 	EGASC_MeleeShapeAnchor ShapeAnchor = EGASC_MeleeShapeAnchor::Center;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Melee Trace|Socket Data", meta=(EditCondition="SocketMode == EGASC_MeleeSocketMode::StartAndEnd"))
 	FName EndSocket = FName("WeaponTrace_End");
+	
 	/** Single-socket mode: aim local +Z from StartSocket toward this bone/socket on the same mesh.
 	 * None uses the start socket rotation. Does not add samples or change shape length. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Melee Trace|Socket Data", meta=(EditCondition="SocketMode == EGASC_MeleeSocketMode::SingleSocket"))
@@ -84,25 +90,29 @@ struct FGASC_MeleeTrace_TraceShapeData : public FTableRowBase
 	/** Stable designer label, included in hit events and debug history. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Melee Trace|Hits")
 	FName ShapeName = NAME_None;
+	
 	/** Lower ranks win among contacts with the same target/group in an update. -1 uses settings. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Melee Trace|Hits", meta=(ClampMin="-1"))
 	int32 Rank = -1;
+	
 	/** Shapes in a group share target hit history. Different groups may intentionally hit separately. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Melee Trace|Hits", meta=(ClampMin="-1"))
 	int32 Group = -1;
-	/** Passed into the existing damage pipeline to author sweetspot-specific responses. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Melee Trace|Hits")
-	FGameplayTagContainer HitContextTags;
+	
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Melee Trace|Socket Data")
 	FVector LocalOffset = FVector::ZeroVector;
+	
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Melee Trace|Socket Data")
 	FRotator RotationOffset = FRotator::ZeroRotator;
+	
 	/** Align shape Z with the socket segment. Otherwise use the start socket orientation. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Melee Trace|Socket Data")
 	bool bAlignToSocketSegment = true;
+	
 	/** Optional component name/tag to select off-hand weapons or additional character meshes. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Melee Trace|Socket Data")
 	FName MeshComponentNameOrTag = NAME_None;
+	
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Melee Trace|Hits")
 	bool bIgnoreObstacles = false;
 	
@@ -153,8 +163,6 @@ struct FGASC_MeleeTrace_Subsystem_Data
 	int32 Rank = -1;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Melee Trace|Hits")
 	int32 Group = -1;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Melee Trace|Hits")
-	FGameplayTagContainer HitContextTags;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Melee Trace|Socket Data")
 	FVector LocalOffset = FVector::ZeroVector;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Melee Trace|Socket Data")
@@ -172,6 +180,9 @@ struct FGASC_MeleeTrace_Subsystem_Data
 	FVector PreviousOrientationLocal = FVector::ZeroVector;
 	bool UsesOrientationSocket() const { return SocketMode == EGASC_MeleeSocketMode::SingleSocket && !OrientationSocket.IsNone(); }
 	int32 ShapeIndex = 0;
+	
+	UPROPERTY(meta=(RowType="/Script/GASCourse.GASC_HitContextData"))
+	FDataTableRowHandle HitContextRowHandle;
 
 	TWeakObjectPtr<UMeshComponent> SourceMeshComponent = nullptr;
 	
@@ -282,7 +293,7 @@ public:
 	/** Add all shapes atomically to one independently owned notify window. */
 	UFUNCTION(BlueprintCallable, Category="GASCourse|MeleeTrace")
 	void RequestMeleeTraceWindow(AActor* Instigator, const TArray<FGASC_MeleeTrace_Subsystem_Data>& Shapes,
-		FGuid WindowId, EGASC_MeleeHitPolicy HitPolicy = EGASC_MeleeHitPolicy::UseProjectDefault, float RehitDelay = -1.0f);
+		FGuid WindowId, FDataTableRowHandle HitContextRowHandle, EGASC_MeleeHitPolicy HitPolicy = EGASC_MeleeHitPolicy::UseProjectDefault, float RehitDelay = -1.0f);
 
 	FGASC_MeleeDebugOptions DebugOptions;
 	uint64 DroppedDebugSamples = 0;
@@ -399,6 +410,7 @@ public:
 
 private:
 	friend class FGASC_MeleeTraceWorldTest;
+	friend class FGASC_RetimedMeleeShapesTest;
 	friend class FGASC_MeleeWeaponAttachmentTest;
 	friend class FGASC_MeleeGhostHistoryTest;
 #if !UE_BUILD_SHIPPING

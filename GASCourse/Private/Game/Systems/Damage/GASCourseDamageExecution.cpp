@@ -192,6 +192,13 @@ void UGASCourseDamageExecution::Execute_Implementation(
 			GASCourseContext->ResourceModLogEntry.Attributes.Add(
 				DamageStatics().DamageResistanceMultiplierProperty->GetName(), DamageResistance);
 		}
+		
+		//Check Damage Invulnerability
+		if (TargetTags->HasTagExact(Status_Invulnerable_Damage))
+		{
+			ModifiedDamage = 0.f;
+			Spec->AddDynamicAssetTag(Status_Invulnerable_Damage);
+		}
 
 		ModifiedDamage = FMath::Max(ModifiedDamage, 0.f);
 

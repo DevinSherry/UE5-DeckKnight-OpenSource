@@ -35,7 +35,21 @@ class GASCOURSE_API AGASCourseProjectile : public AActor
 
 public:
 
-	// Sets default values for this actor's properties
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Projectile|AoE") bool bBypassAoEDefensiveFields = false;
+    UPROPERTY(BlueprintReadOnly, Category="Projectile|AoE") int32 AoERedirections = 0;
+    UPROPERTY(BlueprintReadWrite, Category="Projectile|AoE") int32 AoESpawnGeneration = 0;
+    FGuid AoELeaseId, AoEAncestry;
+    UFUNCTION(BlueprintCallable, Category="Projectile|AoE") void SetBypassAoEDefensiveFields(bool bBypass) { bBypassAoEDefensiveFields = bBypass; }
+    void SpawnRuntimeAoEs(EProjectileEventType EventType, bool bTrailOnly=false);
+    void ResetAoERuntime();
+    void RedirectFromAoE(const FVector& Direction);
+    bool InterceptAoEMove(const FVector& Destination, float DeltaTime);
+    FGuid AoETrailGroup;
+    FVector LastAoEPatchLocation = FVector::ZeroVector;
+    float LastAoEPatchTime = 0.f;
+    int32 AoEPatchCount = 0;
+
+    // Sets default values for this actor's properties
 	AGASCourseProjectile();
 	
 	UPROPERTY(BlueprintAssignable)
@@ -188,6 +202,7 @@ public:
 	FORCEINLINE void MarkClaimedFromPool()
 	{
 		bIsReturnedToPool = false;
+		++ProjectileActivationSerial;
 	}
 
 	/** Index of this projectile's slot in the pool, assigned once when it is created. */
@@ -225,6 +240,7 @@ protected:
 	 * projectile being public. External callers previously reached straight into the fragments.
 	 */
 	friend class UGASC_ProjectilePoolingSubsystem;
+	friend class FGASCProjectileTrailPoolTest;
 
 	UFUNCTION()
 	void InstantiateProjectileFromData();
@@ -247,7 +263,10 @@ protected:
 	/** Assigns the mesh only when it differs, then activates. Shared by the sync and async paths. */
 	void ApplyProjectileMesh(UStaticMesh* Mesh);
 
-	/** Assigns the trail system only when it differs, then activates. Reinit is the expensive part. */
+	/** Kill the previous simulation before a pooled actor can move to another location. */
+	void StopProjectileTrailVFX();
+
+	/** Position first, then start a fresh trail simulation for this shot. */
 	void ApplyProjectileTrailVFX(UNiagaraSystem* VFX);
 
 	/**
@@ -337,6 +356,16 @@ protected:
 	
 	UFUNCTION()
 	void UpdateProjectileOrbitRotation(float DeltaTime);
+	
+	//Add speed mod function here
+	UFUNCTION()
+	void UpdateProjectileMovementSpeed();
+	
+	UFUNCTION()
+	void UpdateCollisionShape();
+	
+	UFUNCTION()
+	void UpdateTrailVisuals();
 	
 	UFUNCTION()
 	void ConstructDamagePipelineHitEvent(const FProjectileHitEvent& HitEvent, FGameplayEventData& OutEventData);
@@ -447,6 +476,8 @@ protected:
 	void OnProjectileHit(AActor* OtherActor, const FHitResult& InHitResult);
 
 private:
+	// Reject visual streaming callbacks from earlier shots, even for the same asset.
+	uint64 ProjectileActivationSerial = 0;
 	
 	UPROPERTY()
 	int32 ProjectileIndex = -1;
@@ -526,6 +557,9 @@ private:
 	 */
 	UPROPERTY()
 	bool bIsReturnedToPool = true;
+	
+	UPROPERTY()
+	float ElapsedTime = 0.0f;
 
 protected:
 	

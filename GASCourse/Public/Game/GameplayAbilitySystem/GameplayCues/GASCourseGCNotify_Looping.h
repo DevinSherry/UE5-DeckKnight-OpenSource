@@ -51,4 +51,12 @@ protected:
 
 	virtual void BeginPlay() override;
 	
+public:
+	
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="GASCourse|Outline|Stencil")
+	bool bUseStencilOutline = false;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="GASCourse|Outline|Stencil", meta=(EditCondition = "bUseStencilOutline", EditConditionHides))
+	int32 StencilOutlineColorIndex = 0;
+	
 };

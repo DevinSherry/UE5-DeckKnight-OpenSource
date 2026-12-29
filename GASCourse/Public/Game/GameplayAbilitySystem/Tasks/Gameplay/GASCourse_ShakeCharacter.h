@@ -44,13 +44,15 @@ ENUM_CLASS_FLAGS(EGASCourseShakeTaskAxes)
  * points rather than one function with a conditionally hidden mask pin. That also makes the
  * curve a required input by construction.
  *
- * Collision on the skeletal mesh is disabled for the duration and restored on completion or
+ * Physics collision is disabled while existing query collision is preserved. The original
+ * collision mode is restored on completion or
  * interruption, along with the mesh's original relative location.
  */
 UCLASS()
 class GASCOURSE_API UGASCourse_ShakeCharacter : public UAbilityTask
 {
 	GENERATED_UCLASS_BODY()
+    friend class FGASCShakeTargetingTest;
 
 protected:
 
@@ -88,7 +90,7 @@ public:
 	 *                               Sampled initially and each loop, or each full ping-pong round trip.
 	 *                               Zero disables deviation. Uses the override or authored amplitude as its base.
 	 * @param bLoop                  Repeat instead of playing once. Without a duration this runs
-	 *                               indefinitely, holding the mesh - and so keeping its collision
+	 *                               indefinitely, holding the mesh - and so keeping its physics collision
 	 *                               disabled - until something ends the task: StopShake, a newer
 	 *                               shake on the same mesh, or the owning ability ending.
 	 * @param bPingPong              Play the curve forward then backward. Use this when the curve
@@ -124,7 +126,7 @@ public:
 	 *                               Sampled initially and each loop, or each full ping-pong round trip.
 	 *                               Zero disables deviation. Uses the override or authored amplitude as its base.
 	 * @param bLoop                  Repeat instead of playing once. Without a duration this runs
-	 *                               indefinitely, holding the mesh - and so keeping its collision
+	 *                               indefinitely, holding the mesh - and so keeping its physics collision
 	 *                               disabled - until something ends the task: StopShake, a newer
 	 *                               shake on the same mesh, or the owning ability ending.
 	 * @param bPingPong              Play the curve forward then backward. Use this when the curve

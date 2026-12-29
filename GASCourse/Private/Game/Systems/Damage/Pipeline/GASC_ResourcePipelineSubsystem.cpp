@@ -1,6 +1,7 @@
 // GASC_DamagePipelineSubsystem.cpp
 
 #include "Game/Systems/Damage/Pipeline/GASC_ResourcePipelineSubsystem.h"
+#include "GASC_ResourceHitContext.h"
 #include "Game/Character/Player/GASCoursePlayerState.h"
 #include "GASCourse/GASCourseCharacter.h"
 #include "Game/Systems/Damage/Debug/ResourcePipelineDebugSubsystem.h"
@@ -670,7 +671,7 @@ void UGASC_ResourcePipelineSubsystem::Internal_ForwardOnHealingReceived(
  *                                              HIT EVENTS
  * =========================================================================================================== */
 
-bool UGASC_ResourcePipelineSubsystem::OnHitEvent(const FHitContext& HitContext)
+bool UGASC_ResourcePipelineSubsystem::OnHitEvent(FHitContext& HitContext)
 {
 	if (!HitContext.HitTarget.IsValid())
 	{
@@ -682,6 +683,23 @@ bool UGASC_ResourcePipelineSubsystem::OnHitEvent(const FHitContext& HitContext)
 		UE_LOGFMT(LogTemp, Error, "Hit Instigator is invalid. OnHitEvent will not be broadcasted.");
 		return false;
 	}
+	
+	//Check if either target or instigator is not a character, attempt to get owner instead.
+	if (!HitContext.HitTarget->IsA<AGASCourseCharacter>())
+	{
+		if (HitContext.HitTarget->GetOwner())
+		{
+			HitContext.HitTarget = HitContext.HitTarget->GetOwner();
+		}
+	}
+	
+	if (!HitContext.HitInstigator->IsA<AGASCourseCharacter>())
+	{
+		if (HitContext.HitInstigator->GetOwner())
+		{
+			HitContext.HitInstigator = HitContext.HitInstigator->GetOwner();
+		}
+	}
 
 	// Fire both sides through the unified pipeline
 	Internal_BroadcastHitApplied(HitContext);
@@ -690,7 +708,7 @@ bool UGASC_ResourcePipelineSubsystem::OnHitEvent(const FHitContext& HitContext)
 	return true;
 }
 
-bool UGASC_ResourcePipelineSubsystem::SendHitRequest(const FHitContext& HitContext)
+bool UGASC_ResourcePipelineSubsystem::SendHitRequest(FHitContext& HitContext)
 {
 	return OnHitEvent(HitContext);
 }
@@ -1122,12 +1140,6 @@ bool UGASC_ResourcePipelineSubsystem::ApplyDamageToTarget_Internal(
 		return false;
 	}
 
-	// Add hit result if present
-	if (DamageContext.HitResult.bBlockingHit)
-	{
-		DamageSpec->GetContext().AddHitResult(DamageContext.HitResult);
-	}
-
 	// Set damage magnitude
 	DamageSpec->SetSetByCallerMagnitude(Data_IncomingDamage, Damage);
 
@@ -1135,6 +1147,9 @@ bool UGASC_ResourcePipelineSubsystem::ApplyDamageToTarget_Internal(
 	if (!DamageContext.GrantedTags.IsEmpty())
 	{
 		DamageSpec->DynamicGrantedTags.AppendTags(DamageContext.GrantedTags);
+        // Keep AoE provenance visible to asset-tag consumers and resource debug logging as well.
+        if (DamageContext.GrantedTags.HasTagExact(DamageInstance_AoE))
+            DamageSpec->AddDynamicAssetTag(DamageInstance_AoE);
 	}
 
 	if (DamageContext.DamageType.IsValid())
@@ -1146,21 +1161,7 @@ bool UGASC_ResourcePipelineSubsystem::ApplyDamageToTarget_Internal(
 		DamageSpec->AddDynamicAssetTag(Data_DebugSimulated);
 	}
 	
-	// 1. Get original context
-	FGameplayEffectContextHandle Original = DamageSpec->GetEffectContext();
-
-	// 2. Duplicate into a writable one
-	FGameplayEffectContextHandle NewContext = Original.Duplicate();
-
-	// 3. Modify your custom data
-	FGASCourseGameplayEffectContext* MutableContext =
-		static_cast<FGASCourseGameplayEffectContext*>(NewContext.Get());
-	if (DamageContext.HitResult.bBlockingHit)
-	{
-		//MutableContext->AddHitResult(DamageContext.HitResult);
-		MutableContext->ResourceModLogEntry.HitResult = DamageContext.HitResult;
-		DamageSpec->SetContext(NewContext);
-	}
+	GASC_ResourcePipeline::CopyHitToResourceSpec(*DamageSpec, DamageContext.HitResult);
 
 	// Apply
 	TargetASC->ApplyGameplayEffectSpecToSelf(*DamageSpec);
@@ -1207,6 +1208,9 @@ bool UGASC_ResourcePipelineSubsystem::ApplyHealToTarget_Internal(
 	if (!HealContext.GrantedTags.IsEmpty())
 	{
 		HealingSpec->DynamicGrantedTags.AppendTags(HealContext.GrantedTags);
+        // Keep AoE provenance visible to asset-tag consumers and resource debug logging as well.
+        if (HealContext.GrantedTags.HasTagExact(DamageInstance_AoE))
+            HealingSpec->AddDynamicAssetTag(DamageInstance_AoE);
 	}
 
 	if (HealContext.DamageType.IsValid())
@@ -1223,22 +1227,8 @@ bool UGASC_ResourcePipelineSubsystem::ApplyHealToTarget_Internal(
 		HealingSpec->AddDynamicAssetTag(Data_HealingLifeSteal);
 	}
 	
-	// 1. Get original context
-	FGameplayEffectContextHandle Original = HealingSpec->GetEffectContext();
+	GASC_ResourcePipeline::CopyHitToResourceSpec(*HealingSpec, HealContext.HitResult);
 
-	// 2. Duplicate into a writable one
-	FGameplayEffectContextHandle NewContext = Original.Duplicate();
-
-	// 3. Modify your custom data
-	FGASCourseGameplayEffectContext* MutableContext =
-		static_cast<FGASCourseGameplayEffectContext*>(NewContext.Get());
-	if (HealContext.HitResult.bBlockingHit)
-	{
-		//MutableContext->AddHitResult(DamageContext.HitResult);
-		MutableContext->ResourceModLogEntry.HitResult = HealContext.HitResult;
-		HealingSpec->SetContext(NewContext);
-	}
-	
 	TargetASC->ApplyGameplayEffectSpecToSelf(*HealingSpec);
 
 	return true;
@@ -1250,44 +1240,47 @@ bool UGASC_ResourcePipelineSubsystem::ApplyDamageToTargetDataHandle(
 	float Damage,
 	FDamagePipelineContext DamageContext)
 {
-	TArray<AActor*> Targets = UAbilitySystemBlueprintLibrary::GetAllActorsFromTargetData(TargetHandle);
-	bool bDamageApplied = false;
-
-	for (int32 TargetIdx = 0; TargetIdx < Targets.Num(); ++TargetIdx)
+	bool bApplied = false;
+	TSet<AActor*> Visited;
+	for (int32 Index = 0; Index < TargetHandle.Num(); ++Index)
 	{
-		if (!DamageContext.HitResult.bBlockingHit)
+		const auto* Data = TargetHandle.Get(Index);
+		if (!Data) continue;
+		for (const auto& WeakActor : Data->GetActors())
 		{
-			DamageContext.HitResult =
-				UAbilitySystemBlueprintLibrary::GetHitResultFromTargetData(TargetHandle, TargetIdx);
+			AActor* Actor = WeakActor.Get();
+			if (!Actor || Visited.Contains(Actor)) continue;
+			Visited.Add(Actor);
+			FDamagePipelineContext PerTarget = DamageContext;
+			if (const FHitResult* Hit = Data->GetHitResult(); Hit && Hit->GetActor() == Actor) PerTarget.HitResult = *Hit;
+			else if (PerTarget.HitResult.GetActor() != Actor) PerTarget.HitResult = FHitResult();
+			bApplied |= ApplyDamageToTarget(Actor, Instigator, Damage, PerTarget);
 		}
-
-		bDamageApplied = ApplyDamageToTarget(Targets[TargetIdx], Instigator, Damage, DamageContext);
 	}
-
-	return bDamageApplied;
+	return bApplied;
 }
 
 bool UGASC_ResourcePipelineSubsystem::ApplyHealToTargetDataHandle(
-	const FGameplayAbilityTargetDataHandle& TargetHandle,
-	TWeakObjectPtr<AActor> Instigator,
-	float Heal,
-	FDamagePipelineContext HealContext)
+ const FGameplayAbilityTargetDataHandle& TargetHandle, TWeakObjectPtr<AActor> Instigator, float Heal, FDamagePipelineContext HealContext)
 {
-	TArray<AActor*> Targets = UAbilitySystemBlueprintLibrary::GetAllActorsFromTargetData(TargetHandle);
-	bool bHealingApplied = false;
-
-	for (int32 TargetIdx = 0; TargetIdx < Targets.Num(); ++TargetIdx)
+	bool bApplied = false;
+	TSet<AActor*> Visited;
+	for (int32 Index = 0; Index < TargetHandle.Num(); ++Index)
 	{
-		if (!HealContext.HitResult.bBlockingHit)
+		const auto* Data = TargetHandle.Get(Index);
+		if (!Data) continue;
+		for (const auto& WeakActor : Data->GetActors())
 		{
-			HealContext.HitResult =
-				UAbilitySystemBlueprintLibrary::GetHitResultFromTargetData(TargetHandle, TargetIdx);
+			AActor* Actor = WeakActor.Get();
+			if (!Actor || Visited.Contains(Actor)) continue;
+			Visited.Add(Actor);
+			FDamagePipelineContext PerTarget = HealContext;
+			if (const FHitResult* Hit = Data->GetHitResult(); Hit && Hit->GetActor() == Actor) PerTarget.HitResult = *Hit;
+			else if (PerTarget.HitResult.GetActor() != Actor) PerTarget.HitResult = FHitResult();
+			bApplied |= ApplyHealToTarget(Actor, Instigator, Heal, PerTarget);
 		}
-
-		bHealingApplied = ApplyHealToTarget(Targets[TargetIdx], Instigator, Heal, HealContext);
 	}
-
-	return bHealingApplied;
+	return bApplied;
 }
 
 bool UGASC_ResourcePipelineSubsystem::ApplyDamageOverTimeToTarget(

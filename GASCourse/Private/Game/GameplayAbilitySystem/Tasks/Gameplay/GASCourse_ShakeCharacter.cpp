@@ -232,9 +232,11 @@ void UGASCourse_ShakeCharacter::Activate()
 	CachedCollisionEnabled = SkeletalMesh->GetCollisionEnabled();
 	bHasAppliedShake = true;
 
-	// Often a no-op: a Character does its collision with the capsule and leaves the mesh set to
-	// NoCollision. It matters for actors whose skeletal mesh is itself the collider.
-	SkeletalMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	// Cosmetic shaking must not remove the mesh from targeting/damage queries.
+	// Disable physical collision while preserving an existing query-enabled mode;
+	// meshes without query collision must remain excluded from queries.
+	SkeletalMesh->SetCollisionEnabled(SkeletalMesh->IsQueryCollisionEnabled()
+		? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision);
 
 	GASCourse_ShakeCharacterInternal::ActiveShakesByMesh.Add(SkeletalMesh, this);
 

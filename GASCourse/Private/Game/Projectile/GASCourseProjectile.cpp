@@ -2,6 +2,8 @@
 
 
 #include "Game/Projectile/GASCourseProjectile.h"
+#include "Game/Systems/AoE/GASC_AoERuntime.h"
+#include "Engine/AssetManager.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "GameplayCueFunctionLibrary.h"
 #include "GameplayCueManager.h"
@@ -18,10 +20,8 @@
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "Components/CapsuleComponent.h"
-#include "Engine/AssetManager.h"
 #include "Game/Systems/Subsystems/ProjectilePooling/GASC_ProjectilePoolingSubsystem.h"
 #include "Game/GameplayAbilitySystem/GASCourseAbilitySystemComponent.h"
-#include "Game/Systems/Subsystems/ProjectilePooling/GASC_ProjectilePoolSettings.h"
 #include "Game/Systems/Targeting/AreaofEffect/GASC_AreaOfEffectData.h"
 
 DEFINE_LOG_CATEGORY(LOG_GASC_Projectile);
@@ -74,6 +74,7 @@ AGASCourseProjectile::AGASCourseProjectile()
 	 * Common properties of the projectile Niagara component.
 	 */
 	ProjectileNiagaraComponent->SetAutoActivate(false);
+	ProjectileNiagaraComponent->SetAutoDestroy(false);
 	ProjectileNiagaraComponent->SetComponentTickEnabled(false);
 	ProjectileNiagaraComponent->SetupAttachment(ProjectileCollisionComp);
 	
@@ -131,18 +132,42 @@ void AGASCourseProjectile::ApplyDamagePipelineToHitTarget(AActor* OtherActor, co
 	{
 		return;
 	}
-	
+
 	FGameplayEventData HitEventData;
 	HitEventData.Target = HitActor;
 	HitEventData.Instigator = GetInstigator();
 	HitEventData.TargetData = UAbilitySystemBlueprintLibrary::AbilityTargetDataFromHitResult(InHitResult);
+
+	FGameplayTagContainer TargetTags;
 	UGASCourseAbilitySystemComponent* TargetASC = Cast<UGASCourseAbilitySystemComponent>(UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(HitActor));
 	if (TargetASC)
 	{
-		FGameplayTagContainer TargetTags;
 		TargetASC->GetOwnedGameplayTags(TargetTags);
 		HitEventData.TargetTags = TargetTags;
 	}
+	
+	FGameplayTagContainer InstigatorTags;
+	if (UGASCourseAbilitySystemComponent* InstigatorASC = Cast<UGASCourseAbilitySystemComponent>(UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(GetInstigator())))
+	{
+		InstigatorASC->GetOwnedGameplayTags(InstigatorTags);
+		HitEventData.InstigatorTags = InstigatorTags;
+	}
+	
+	if (ProjectileDamageFragment.OnHitEvent.bSendHitReactionRequest)
+	{
+		//Send Hit Request
+		FHitContext HitContext;
+		HitContext.HitResult = InHitResult;
+		HitContext.HitInstigator = GetInstigator();
+		HitContext.HitTarget = HitActor;
+		HitContext.OptionalSourceObject = this;
+		HitContext.HitInstigatorTagsContainer = &InstigatorTags;
+		HitContext.HitTargetTagsContainer = &TargetTags;
+		HitContext.HitContextTagsContainer = ProjectileDamageFragment.OnHitEvent.HitContextTags;
+		HitContext.HitTimeStamp = GetWorld()->GetTimeSeconds();
+		DamagePipelineSubsystem->SendHitRequest(HitContext);
+	}
+
 	
 	if (bCanDamageTarget)
 	{
@@ -150,9 +175,35 @@ void AGASCourseProjectile::ApplyDamagePipelineToHitTarget(AActor* OtherActor, co
 		{
 			ConstructDamagePipelineHitEvent(ProjectileDamageFragment.OnHitEvent, HitEventData);
 			
-			const float InDamage = ProjectileDamageFragment.Damage;
+			float InDamage = ProjectileDamageFragment.Damage;
 			const FGameplayTag InDamageTypeTag = ProjectileDamageFragment.DamageType;
 			const FGameplayTagContainer InDamageGrantedTags = ProjectileDamageFragment.DamageGrantedTags;
+			
+			if (!ProjectileDamageFragment.ResourceModifications.IsEmpty())
+			{
+				for (FProjectileResourceModificationRule CurrentModificationRule : ProjectileDamageFragment.ResourceModifications)
+				{
+					if (CurrentModificationRule.TagQuery.Matches(TargetTags))
+					{
+						const float ModificationDamage = CurrentModificationRule.ResourceAmount.GetValue();
+						switch (EProjectileResourceModificationType ModificationType = CurrentModificationRule.ResourceModificationType)
+						{
+							case EProjectileResourceModificationType::Add:
+								InDamage += ModificationDamage;
+								break;
+							case EProjectileResourceModificationType::Multiply:
+								InDamage *= ModificationDamage;
+								break;
+							case EProjectileResourceModificationType::Override:
+								InDamage = ModificationDamage;
+								break;
+							default:
+								break;
+						}
+					}
+				}
+			}
+			
 			FDamagePipelineContext DamagePipelineContext;
 			DamagePipelineContext.DamageType = InDamageTypeTag;
 			DamagePipelineContext.GrantedTags = InDamageGrantedTags;
@@ -394,9 +445,9 @@ void AGASCourseProjectile::OnProjectileHit(AActor* OtherActor, const FHitResult&
 		}
 	}
 	
-	ApplyGameplayEffectOnProjectileEvent(EProjectileEventType::OnProjectileHit, OtherActor);
 	ApplyAreaOfEffectOnProjectileEvent(EProjectileEventType::OnProjectileHit, OtherActor);
 	ApplyDamagePipelineToHitTarget(OtherActor, ProjectileHitResult);
+	ApplyGameplayEffectOnProjectileEvent(EProjectileEventType::OnProjectileHit, OtherActor);
 	
 	if (ProjectileRicochetFragment.bCanRicochet && ProjectileRicochetCount < ProjectileRicochetFragment.NumberOfRicochet && OtherActor->IsA(AGASCourseCharacter::StaticClass()))
 	{
@@ -470,6 +521,7 @@ void AGASCourseProjectile::ReturnProjectileToPool()
 		return;
 	}
 	bIsReturnedToPool = true;
+	++ProjectileActivationSerial;
 
 	// ClearTimer is a no-op on an invalid handle and invalidates the handle it is given, so no
 	// guards are needed. The lifetime timer matters most: only one of the five return paths used
@@ -497,15 +549,8 @@ void AGASCourseProjectile::ReturnProjectileToPool()
 
 	PromoteNewSnakeLeader();
 	
-	if (ProjectileNiagaraComponent)
-	{
-		// The asset is deliberately left assigned. Clearing it to null forced a full
-		// ReinitializeSystem on the next activation - the most expensive per-spawn operation in
-		// the pipeline - whereas keeping it lets the next shot reuse the asset when it matches.
-		ProjectileNiagaraComponent->Deactivate();
-		ProjectileNiagaraComponent->ResetSystem();
-		ProjectileNiagaraComponent->SetHiddenInGame(true);
-	}
+    // ResetSystem calls Activate(true): never reset a trail while parking a pooled actor.
+    StopProjectileTrailVFX();
 
 	if (ProjectileMovementComp)
 	{
@@ -552,7 +597,11 @@ void AGASCourseProjectile::ReturnProjectileToPool()
 	ProjectileGameplayEffectsFragment = FProjectileGameplayEffectsFragment();
 	ProjectileSpawnShapeSnakeFragment = FProjectileSpawnShapeSnakeFragment();
 	ProjectileOrbitingFragment = FProjectileOrbitingFragment();
-
+	
+	CustomTimeDilation = 1.0f;
+	ElapsedTime = 0.0f;
+	
+	
 	// Both of these are read without a FindProjectileFragment guard - OnProjectileHit tests
 	// bCanPierce and ApplyAreaOfEffectOnProjectileEvent walks the AOE data directly - so leaving
 	// them populated let a recycled projectile inherit the previous shot's piercing and AOE
@@ -780,30 +829,43 @@ void AGASCourseProjectile::ApplyProjectileMesh(UStaticMesh* Mesh)
 	ProjectileVisualMeshComponent->SetRelativeTransform(ProjectileVisualsFragment.ProjectileMeshTransformOverride);
 }
 
+void AGASCourseProjectile::StopProjectileTrailVFX()
+{
+    if (!IsValid(ProjectileNiagaraComponent))
+        return;
+
+    // Hide and kill particles before the pool teleports the actor. Retain the component/asset.
+    ProjectileNiagaraComponent->SetAutoDestroy(false);
+    ProjectileNiagaraComponent->SetHiddenInGame(true);
+    ProjectileNiagaraComponent->SetRenderingEnabled(false);
+    ProjectileNiagaraComponent->DeactivateImmediate();
+    ProjectileNiagaraComponent->SetComponentTickEnabled(false);
+}
+
 void AGASCourseProjectile::ApplyProjectileTrailVFX(UNiagaraSystem* VFX)
 {
-	if (!IsValid(ProjectileNiagaraComponent))
-	{
-		return;
-	}
+    if (!IsValid(ProjectileNiagaraComponent))
+        return;
 
-	// ReinitializeSystem rebuilds the system and its data interface bindings, so it is only worth
-	// paying when the asset genuinely changes. The teardown leaves the asset assigned and calls
-	// ResetSystem, so a projectile reused for the same trail just re-activates.
-	if (ProjectileNiagaraComponent->GetAsset() != VFX)
-	{
-		ProjectileNiagaraComponent->SetAsset(VFX);
-		ProjectileNiagaraComponent->ReinitializeSystem();
-	}
+    StopProjectileTrailVFX();
+    if (bIsReturnedToPool)
+        return;
 
-	if (!VFX)
-	{
-		return;
-	}
+    // SetAutoActivate is construction-only; a Blueprint may have overridden the default.
+    ProjectileNiagaraComponent->bAutoActivate = false;
+    ProjectileNiagaraComponent->SetRelativeTransform(
+        ProjectileVisualsFragment.ProjectileTrailTransformOverride, false, nullptr, ETeleportType::TeleportPhysics);
+    ProjectileNiagaraComponent->UpdateComponentToWorld();
+    // SetAsset already discards the old instance when the asset changes. It cannot auto-start
+    // here because the component is stopped and auto-activation is disabled.
+    if (ProjectileNiagaraComponent->GetAsset() != VFX)
+        ProjectileNiagaraComponent->SetAsset(VFX);
+    if (!VFX)
+        return;
 
-	ProjectileNiagaraComponent->Activate();
-	ProjectileNiagaraComponent->SetHiddenInGame(false);
-	ProjectileNiagaraComponent->SetRelativeTransform(ProjectileVisualsFragment.ProjectileTrailTransformOverride);
+    ProjectileNiagaraComponent->SetRenderingEnabled(true);
+    ProjectileNiagaraComponent->Activate(true);
+    ProjectileNiagaraComponent->SetHiddenInGame(false);
 }
 
 void AGASCourseProjectile::PreloadProjectileImpactAssets()
@@ -836,6 +898,7 @@ bool AGASCourseProjectile::InstantiateProjectileVisualFragment()
 		return false;
 	}
 
+	const uint64 ActivationSerial = ProjectileActivationSerial;
 	// Warm the hit/expire systems now so those paths can resolve them without blocking.
 	PreloadProjectileImpactAssets();
 	TSoftObjectPtr<UStaticMesh> ProjectileMesh = ProjectileVisualsFragment.ProjectileMesh;
@@ -848,10 +911,10 @@ bool AGASCourseProjectile::InstantiateProjectileVisualFragment()
 			const TWeakObjectPtr<AGASCourseProjectile> WeakThis(this);
 			UAssetManager::GetStreamableManager().RequestAsyncLoad(
 				Path,
-				FStreamableDelegate::CreateLambda([WeakThis, Path]()
+				FStreamableDelegate::CreateLambda([WeakThis, Path, ActivationSerial]()
 				{
 					AGASCourseProjectile* Projectile = WeakThis.Get();
-					if (!Projectile || !IsValid(Projectile->ProjectileVisualMeshComponent))
+					if (!Projectile || Projectile->bIsReturnedToPool || Projectile->ProjectileActivationSerial != ActivationSerial || !IsValid(Projectile->ProjectileVisualMeshComponent))
 					{
 						return;
 					}
@@ -893,10 +956,10 @@ bool AGASCourseProjectile::InstantiateProjectileVisualFragment()
 			const TWeakObjectPtr<AGASCourseProjectile> WeakThis(this);
 			UAssetManager::GetStreamableManager().RequestAsyncLoad(
 				Path,
-				FStreamableDelegate::CreateLambda([WeakThis, Path]()
+				FStreamableDelegate::CreateLambda([WeakThis, Path, ActivationSerial]()
 				{
 					AGASCourseProjectile* Projectile = WeakThis.Get();
-					if (!Projectile || !IsValid(Projectile->ProjectileNiagaraComponent))
+					if (!Projectile || Projectile->bIsReturnedToPool || Projectile->ProjectileActivationSerial != ActivationSerial || !IsValid(Projectile->ProjectileNiagaraComponent))
 					{
 						return;
 					}
@@ -934,10 +997,10 @@ bool AGASCourseProjectile::InstantiateProjectileVisualFragment()
 			const TWeakObjectPtr<AGASCourseProjectile> WeakThis(this);
 			UAssetManager::GetStreamableManager().RequestAsyncLoad(
 				Path,
-				FStreamableDelegate::CreateLambda([WeakThis, Path]()
+				FStreamableDelegate::CreateLambda([WeakThis, Path, ActivationSerial]()
 				{
 					AGASCourseProjectile* Projectile = WeakThis.Get();
-					if (!Projectile || !IsValid(Projectile->ProjectileAudioComponent))
+					if (!Projectile || Projectile->bIsReturnedToPool || Projectile->ProjectileActivationSerial != ActivationSerial || !IsValid(Projectile->ProjectileAudioComponent))
 					{
 						return;
 					}
@@ -987,12 +1050,26 @@ bool AGASCourseProjectile::InstantiateProjectileCollisionFragment()
 		ProjectileCollisionComp->SetCollisionProfileName(ProjectileCollisionFragment.CollisionProfileName);
 	}
 	
-	if (ProjectileCollisionComp->GetUnscaledCapsuleRadius() != ProjectileCollisionFragment.ProjectileCollisionRadius
-		|| ProjectileCollisionComp->GetUnscaledCapsuleHalfHeight() != ProjectileCollisionFragment.ProjectileCollisionHalfHeight)
+	if (ProjectileCollisionFragment.bDriveCapsuleShapeByCurve)
 	{
-		ProjectileCollisionComp->SetCapsuleRadius(ProjectileCollisionFragment.ProjectileCollisionRadius, false);
-		ProjectileCollisionComp->SetCapsuleHalfHeight(ProjectileCollisionFragment.ProjectileCollisionHalfHeight, false);
+		FRuntimeVectorCurve ProjectileCollisionCurve = ProjectileCollisionFragment.CollisionCurve;
+		
+		const FRichCurve* CurveX = ProjectileCollisionCurve.GetRichCurveConst(0); // X
+		const FRichCurve* CurveY = ProjectileCollisionCurve.GetRichCurveConst(1); // Y
+		ProjectileCollisionComp->SetCapsuleRadius(CurveX->Eval(0.0f));
+		ProjectileCollisionComp->SetCapsuleHalfHeight(CurveY->Eval(0.0f));
 	}
+	
+	else
+	{
+		if (ProjectileCollisionComp->GetUnscaledCapsuleRadius() != ProjectileCollisionFragment.ProjectileCollisionRadius
+			|| ProjectileCollisionComp->GetUnscaledCapsuleHalfHeight() != ProjectileCollisionFragment.ProjectileCollisionHalfHeight)
+		{
+			ProjectileCollisionComp->SetCapsuleRadius(ProjectileCollisionFragment.ProjectileCollisionRadius, false);
+			ProjectileCollisionComp->SetCapsuleHalfHeight(ProjectileCollisionFragment.ProjectileCollisionHalfHeight, false);
+		}
+	}
+	
 	ProjectileCollisionComp->IgnoreActorWhenMoving(GetOwner(), true);
 	ProjectileCollisionComp->IgnoreActorWhenMoving(this, true);
 	ProjectileCollisionComp->SetCollisionEnabled(ECollisionEnabled::QueryAndProbe);
@@ -1011,8 +1088,17 @@ bool AGASCourseProjectile::InstantiateProjectileMovementFragment()
 		return false;
 	}
 	
-	ProjectileMovementComp->InitialSpeed = ProjectileMovementFragment.ProjectileInitialSpeed;
-	ProjectileMovementComp->MaxSpeed = ProjectileMovementFragment.ProjectileMaxSpeed;
+	if (ProjectileMovementFragment.bDriveProjectileSpeedWithCurve)
+	{
+		FRuntimeFloatCurve SpeedCurve = ProjectileMovementFragment.ProjectileSpeedCurve;
+		ProjectileMovementComp->InitialSpeed = SpeedCurve.GetRichCurveConst()->Eval(0.0f);
+		ProjectileMovementComp->MaxSpeed = SpeedCurve.GetRichCurveConst()->GetLastKey().Value;
+	}
+	else
+	{
+		ProjectileMovementComp->InitialSpeed = ProjectileMovementFragment.ProjectileInitialSpeed;
+		ProjectileMovementComp->MaxSpeed = ProjectileMovementFragment.ProjectileMaxSpeed;
+	}
 	
 	ProjectileMovementComp->ProjectileGravityScale = ProjectileMovementFragment.bUseGravity ? ProjectileMovementFragment.GravityScale : 0.0f;
 		
@@ -1020,6 +1106,7 @@ bool AGASCourseProjectile::InstantiateProjectileMovementFragment()
 	FVector NewVelocity = Direction * ProjectileMovementComp->InitialSpeed;
 	ProjectileMovementComp->Velocity = NewVelocity;
 	ProjectileMovementComp->Activate();
+	ProjectileMovementComp->SetComponentTickEnabled(false);
 	
 	return true;
 }
@@ -1041,6 +1128,7 @@ bool AGASCourseProjectile::InstantiateProjectileParabolicMovementFragment()
 	ProjectileMovementComp->ProjectileGravityScale = 1.0f;
 	ProjectileMovementComp->Velocity = ProjectileParabolicMovementFragment.VelocityOverride;
 	ProjectileMovementComp->Activate();
+	ProjectileMovementComp->SetComponentTickEnabled(false);
 	
 	return true;
 }
@@ -1062,6 +1150,17 @@ bool AGASCourseProjectile::InstantiateProjectileRicochetFragment()
 
 void AGASCourseProjectile::TickProjectile(float DeltaTime)
 {
+	ElapsedTime += DeltaTime;
+    SpawnRuntimeAoEs(EProjectileEventType::OnProjectileSpawn, true);
+	
+	if (DeltaTime <= 0.0f)
+	{
+		return;
+	}
+	
+	UpdateCollisionShape();
+	UpdateTrailVisuals();
+	UpdateProjectileMovementSpeed();
 	
 	if (bOrbitRotationEnabled)
 	{
@@ -1198,7 +1297,8 @@ void AGASCourseProjectile::TickTrailFollower(float DeltaTime)
 			const FRotator TargetRotation =
 				FMath::Lerp(TrailRotations[i], TrailRotations[i - 1], Alpha);
 
-			FHitResult SweepHit;
+			if(InterceptAoEMove(TargetLocation,DeltaTime))return;
+            FHitResult SweepHit;
 
 			SetActorLocationAndRotation(
 				TargetLocation,
@@ -1259,6 +1359,7 @@ void AGASCourseProjectile::UpdateProjectileOrbitRotation(float DeltaTime)
 				ProjectileOrbitingFragment.OrbitHeightOffset));
 
 	const FVector NewLocation = CenterLocation + OrbitOffset;
+    if(InterceptAoEMove(NewLocation,DeltaTime))return;
 
 	const FVector MoveDirection = (NewLocation - PreviousLocation).GetSafeNormal();
 
@@ -1275,6 +1376,98 @@ void AGASCourseProjectile::UpdateProjectileOrbitRotation(float DeltaTime)
 	}
 }
 
+void AGASCourseProjectile::UpdateProjectileMovementSpeed()
+{
+	if (!FindProjectileFragment(ProjectileMovementFragment) || !ProjectileMovementComp)
+	{
+		return;
+	}
+	
+	if (ProjectileMovementFragment.bDriveProjectileSpeedWithCurve)
+	{
+		FRuntimeFloatCurve ProjectileSpeedCurve = ProjectileMovementFragment.ProjectileSpeedCurve;
+		const float Speed = ProjectileSpeedCurve.GetRichCurveConst()->Eval(ElapsedTime);
+		ProjectileMovementComp->MaxSpeed = Speed;
+		ProjectileMovementComp->Velocity =
+			ProjectileMovementComp->Velocity.GetSafeNormal() * Speed;
+		
+		UE_LOGFMT(LOG_GASC_Projectile, Warning, "Elapsed Time: {0} | CurrentSpeed: {1}", ElapsedTime, Speed);
+	}
+	
+	if (ProjectileMovementFragment.bUseAccelerationCurve)
+	{
+		FRuntimeFloatCurve ProjectileAccelerationCurve = ProjectileMovementFragment.AccelerationCurve;
+		const float AccelerationAlpha = ProjectileAccelerationCurve.GetRichCurveConst()->Eval(ElapsedTime);
+		const float Speed = FMath::Lerp(ProjectileMovementFragment.ProjectileInitialSpeed, ProjectileMovementFragment.ProjectileMaxSpeed, AccelerationAlpha);
+		ProjectileMovementComp->MaxSpeed = Speed;
+		ProjectileMovementComp->Velocity =
+			ProjectileMovementComp->Velocity.GetSafeNormal() * Speed;
+		
+		UE_LOGFMT(LOG_GASC_Projectile, Warning, "Elapsed Time: {0} | CurrentSpeed: {1}, | Acceleration Alpha: {2}", ElapsedTime, Speed, AccelerationAlpha);
+	}
+}
+
+void AGASCourseProjectile::UpdateCollisionShape()
+{
+	if (!FindProjectileFragment(ProjectileCollisionFragment) || !ProjectileCollisionComp)
+	{
+		return;
+	}
+	
+	if (ProjectileCollisionFragment.bDriveCapsuleShapeByCurve)
+	{
+		FRuntimeVectorCurve ProjectileCollisionCurve = ProjectileCollisionFragment.CollisionCurve;
+		
+		const FRichCurve* CurveX = ProjectileCollisionCurve.GetRichCurveConst(0); // X
+		const FRichCurve* CurveY = ProjectileCollisionCurve.GetRichCurveConst(1); // Y
+		
+		if (ElapsedTime <= CurveX->GetLastKey().Time)
+		{
+			const float CapsuleRadius = CurveX->Eval(ElapsedTime);
+			ProjectileCollisionComp->SetCapsuleRadius(CapsuleRadius);
+			UE_LOGFMT(LOG_GASC_Projectile, Warning, "Current Capsule Radius: {0}", CapsuleRadius);
+		}
+		
+		if (ElapsedTime <= CurveY->GetLastKey().Time)
+		{
+			const float CapsuleHalfHeight = CurveY->Eval(ElapsedTime);
+			ProjectileCollisionComp->SetCapsuleHalfHeight(CapsuleHalfHeight);
+			UE_LOGFMT(LOG_GASC_Projectile, Warning, "Current Capsule HalfHeight: {0}", CapsuleHalfHeight);
+		}
+	}
+}
+
+void AGASCourseProjectile::UpdateTrailVisuals()
+{
+	if (!FindProjectileFragment(ProjectileVisualsFragment) || !ProjectileNiagaraComponent)
+	{
+		return;
+	}
+	
+	if (ProjectileVisualsFragment.ProjectileTrailVFX && ProjectileVisualsFragment.bScaleProjectileTrailWithCurve)
+	{
+		FVector NewScale = FVector();
+		
+		FRuntimeVectorCurve ProjectileTrailScaleCurve = ProjectileVisualsFragment.ProjectileTrailScaleCurve;
+		
+		const FRichCurve* CurveX = ProjectileTrailScaleCurve.GetRichCurveConst(0); // X
+		const FRichCurve* CurveY = ProjectileTrailScaleCurve.GetRichCurveConst(1); // Y
+		const FRichCurve* CurveZ = ProjectileTrailScaleCurve.GetRichCurveConst(2); // Z
+		
+		NewScale.X = ElapsedTime <= CurveX->GetLastKey().Time ? CurveX->Eval(ElapsedTime) : ProjectileNiagaraComponent->GetComponentScale().X;
+		UE_LOGFMT(LOG_GASC_Projectile, Warning, "Current VFX Scale X: {0}", NewScale.X);
+		
+		NewScale.Y = ElapsedTime <= CurveY->GetLastKey().Time ? CurveY->Eval(ElapsedTime) : ProjectileNiagaraComponent->GetComponentScale().Y;
+		UE_LOGFMT(LOG_GASC_Projectile, Warning, "Current VFX Scale Y: {0}", NewScale.Y);
+		
+		NewScale.Z = ElapsedTime <= CurveZ->GetLastKey().Time ? CurveZ->Eval(ElapsedTime) : ProjectileNiagaraComponent->GetComponentScale().Z;
+		UE_LOGFMT(LOG_GASC_Projectile, Warning, "Current VFX Scale Z: {0}", NewScale.Z);
+		
+		ProjectileNiagaraComponent->SetWorldScale3D(NewScale);
+		
+	}
+}
+
 void AGASCourseProjectile::ConstructDamagePipelineHitEvent(const FProjectileHitEvent& HitEvent, FGameplayEventData& OutEventData)
 {
 	FGameplayTag EventTag = HitEvent.OnHitEventTag;
@@ -1286,7 +1479,7 @@ void AGASCourseProjectile::ConstructDamagePipelineHitEvent(const FProjectileHitE
 	{
 		InstigatorASC->GetOwnedGameplayTags(InstigatorTags);
 	}
-	InstigatorTags.AppendTags(HitEvent.AdditionalInstigatorTags);
+	InstigatorTags.AppendTags(HitEvent.HitContextTags);
 	OutEventData.InstigatorTags = InstigatorTags;
 }
 
@@ -1380,6 +1573,7 @@ void AGASCourseProjectile::ApplyGameplayEffectOnProjectileEvent(EProjectileEvent
 
 void AGASCourseProjectile::ApplyAreaOfEffectOnProjectileEvent(EProjectileEventType EventType, const TWeakObjectPtr<AActor>& InEventTarget)
 {
+    SpawnRuntimeAoEs(EventType);
 	if (ProjectileAreaOfEffectFragment.AreaOfEffectFragmentData.IsEmpty())
 	{
 		return;
@@ -1836,4 +2030,50 @@ bool AGASCourseProjectile::FindProjectileFragment(T& OutProjectileFragment) cons
 	}
 
 	return false;
+}
+void AGASCourseProjectile::ResetAoERuntime()
+{
+    AoELeaseId=FGuid::NewGuid();AoEAncestry.Invalidate();bBypassAoEDefensiveFields=false;AoERedirections=0;AoESpawnGeneration=0;AoEPatchCount=0;LastAoEPatchLocation=GetActorLocation();LastAoEPatchTime=0;AoETrailGroup=FGuid::NewGuid();
+    for(const auto& E:ProjectileFragments){if(auto* F=E.GetPtr<FProjectileDefensiveFieldFragment>())bBypassAoEDefensiveFields=F->bBypassFields;if(auto* A=E.GetPtr<FProjectileAoEAncestryFragment>()){AoESpawnGeneration=A->Generation;AoEAncestry=A->Ancestry;}}
+}
+void AGASCourseProjectile::SpawnRuntimeAoEs(EProjectileEventType Type,bool TrailOnly)
+{
+    if(IsReturnedToPool()||AoESpawnGeneration>=8)return;
+    for(const auto& E:ProjectileFragments)if(const auto* F=E.GetPtr<FProjectileAoERuntimeFragment>();F&&!F->Definition.IsNull())
+    {
+        if(TrailOnly)
+        {
+            if(!F->bTrail||AoEPatchCount>=F->MaxPatches)continue;
+            if(FVector::Dist(GetActorLocation(),LastAoEPatchLocation)<F->TrailDistance&&GetWorld()->GetTimeSeconds()-LastAoEPatchTime<F->TrailInterval)continue;
+            LastAoEPatchLocation=GetActorLocation();LastAoEPatchTime=GetWorld()->GetTimeSeconds();++AoEPatchCount;
+        }
+        else if(F->EventType!=Type)continue;
+        FAoESpawnRequest Q;Q.Owner=GetOwner();Q.Instigator=GetInstigator();Q.Transform=GetActorTransform();Q.EvaluationLevel=F->EvaluationLevel;Q.Generation=AoESpawnGeneration+1;Q.GroupId=AoETrailGroup;Q.Ancestry=AoEAncestry;
+        const auto Path=F->Definition.ToSoftObjectPath();TWeakObjectPtr<UWorld> World=GetWorld();
+        TWeakObjectPtr<AActor> SavedOwner=Q.Owner,SavedInstigator=Q.Instigator;Q.Owner=nullptr;Q.Instigator=nullptr;
+        auto Spawn=[World,Q,Path,SavedOwner,SavedInstigator]()mutable{if(!World.IsValid()||!SavedOwner.IsValid())return;Q.Owner=SavedOwner.Get();Q.Instigator=SavedInstigator.Get();Q.Definition=Cast<UGASC_AoEDefinition>(Path.ResolveObject());if(Q.Definition)World->GetSubsystem<UGASC_AoESubsystem>()->Spawn(Q);};
+        if(F->Definition.IsValid())Spawn();else UAssetManager::GetStreamableManager().RequestAsyncLoad(Path,FStreamableDelegate::CreateLambda(Spawn));
+    }
+}
+
+void AGASCourseProjectile::RedirectFromAoE(const FVector& Direction)
+{
+    if(ProjectileSpawnShapeSnakeFragment.bIsLeader)PromoteNewSnakeLeader();
+    else if(auto* Leader=ProjectileSpawnShapeSnakeFragment.LeaderProjectile.Get())Leader->ProjectileSpawnShapeSnakeFragment.SnakeProjectiles.Remove(this);
+    ProjectileSpawnShapeSnakeFragment=FProjectileSpawnShapeSnakeFragment();bOrbitRotationEnabled=false;TargetActor=nullptr;
+    if(!ProjectileMovementComp)return;
+    ProjectileMovementComp->bIsHomingProjectile=false;ProjectileMovementComp->HomingTargetComponent.Reset();ProjectileMovementComp->bUseBezierHoming=false;ProjectileMovementComp->ResetBezierHoming();
+    ProjectileMovementComp->Velocity=Direction.GetSafeNormal()*FMath::Max(double(ProjectileMovementComp->InitialSpeed),FMath::Max(1.,ProjectileMovementComp->Velocity.Size()));ProjectileMovementComp->ProjectileGravityScale=0;ProjectileMovementComp->SetUpdatedComponent(ProjectileCollisionComp);ProjectileMovementComp->Activate();
+}
+bool AGASCourseProjectile::InterceptAoEMove(const FVector& Destination,float DeltaTime)
+{
+    if(bBypassAoEDefensiveFields)return false;
+    if(auto* Sub=GetWorld()->GetSubsystem<UGASC_AoESubsystem>())
+    {
+        const int32 Before=AoERedirections;
+        if(ProjectileMovementComp)ProjectileMovementComp->Velocity=(Destination-GetActorLocation())/FMath::Max(DeltaTime,SMALL_NUMBER);
+        Sub->ProcessProjectile(this,GetActorLocation(),Destination);
+        return IsReturnedToPool()||AoERedirections!=Before;
+    }
+    return false;
 }

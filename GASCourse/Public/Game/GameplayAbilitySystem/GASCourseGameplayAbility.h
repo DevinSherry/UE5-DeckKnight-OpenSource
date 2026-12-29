@@ -150,7 +150,7 @@ public:
 	AGASCoursePlayerCharacter* GetGASCouresPlayerCharacterFromActorInfo() const;
 
 	UFUNCTION(BlueprintPure)
-	FGameplayTagContainer GetDynamicAbilityTags()const {return GetCurrentAbilitySpec()->GetDynamicSpecSourceTags();}
+	FGameplayTagContainer GetDynamicAbilityTags() const;
 
 	EGASCourseAbilityActivationPolicy GetActivationPolicy() const { return ActivationPolicy; }
 

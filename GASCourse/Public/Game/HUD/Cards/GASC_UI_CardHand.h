@@ -4,9 +4,11 @@
 
 #include "GASC_UI_CardTemplate.h"
 #include "Blueprint/UserWidget.h"
-#include "Game/Character/Components/DeckManagerComponent/DeckManagerComponent.h"
+#include "Game/Systems/CardSystem/DataTypes/GASC_CardSystem_DataTypes.h"
 #include "GASC_UI_CardHand.generated.h"
 
+class UGASCourseAbilitySystemComponent;
+class UGASC_CardCombatComponent;
 /**
  * @class UGASC_UI_CardHand
  * @brief Represents a UI component for managing and displaying a hand of cards in a game.
@@ -128,10 +130,7 @@ public:
 	void AddCardToHand();
 	
 	UFUNCTION(BlueprintCallable)
-	void AddCardToHand_WithData(UCardDataAsset* CardData);
-	
-	UFUNCTION(BlueprintCallable)
-	void AddCardInstanceToHand(FCardInstance CardInstanceData);
+	void AddCardToHandFromInstanceID(FCardInstanceId CardInstanceId);
 	
 	UFUNCTION(BlueprintCallable)
 	void RemoveCardFromHand();
@@ -165,8 +164,9 @@ protected:
 	 * game's systems. It is categorized under "Character|Components" for organizational purposes and encapsulates private
 	 * access control to comply with encapsulation principles.
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Character|Components", meta = (AllowPrivateAccess = "true"))
-	UDeckManagerComponent* DeckManager = nullptr;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="CardSystem|Components", meta = (AllowPrivateAccess = "true"))
+	UGASC_CardCombatComponent* CardCombatComponent = nullptr;
+	
 
 	/**
 	 * @property AbilitySystemComponent

@@ -47,7 +47,8 @@ void UGASC_ProjectilePoolingSubsystem::Tick(float DeltaTime)
 
 		if (IsValid(Slot.Projectile))
 		{
-			Slot.Projectile->TickProjectile(DeltaTime);
+			const float ProjectileDeltaTime = DeltaTime * Slot.Projectile->CustomTimeDilation;
+			Slot.Projectile->TickProjectile(ProjectileDeltaTime);
 		}
 	}
 }
@@ -373,6 +374,7 @@ void UGASC_ProjectilePoolingSubsystem::ActivateProjectileFromPool_Internal(AGASC
 	ProjectileToActivate->ProjectileDataAsset = InProjectileData;
 	ProjectileToActivate->ProjectileFragments.Append(InProjectileData->ProjectileDataFragments);
 	ProjectileToActivate->ProjectileFragments.Append(AdditionalProjectileFragments);
+	ProjectileToActivate->ResetAoERuntime();
 	ProjectileToActivate->InstantiateProjectileFromData();
 }
 

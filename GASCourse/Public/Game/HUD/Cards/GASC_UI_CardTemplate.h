@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Blueprint/UserWidget.h"
-#include "Game/Character/Components/DeckManagerComponent/DeckManagerComponent.h"
+#include "Game/Systems/CardSystem/DataTypes/GASC_CardSystem_DataTypes.h"
 #include "GASC_UI_CardTemplate.generated.h"
 
 /**
@@ -22,11 +22,11 @@ public:
 	UFUNCTION(BlueprintImplementableEvent, BlueprintCallable)
 	void InstantiateCardData();
 	
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Card Information")
-	class UCardDataAsset* CardData;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Card|Record")	
+	FCombatCardRecord CardRecord;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Card Information")	
-	FCardInstance CardInstance;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Card|Instance")
+	FCardInstanceId CardInstanceId;
 	
 	UFUNCTION(BlueprintPure, BlueprintNativeEvent)
 	bool CanAffordCardCost() const;

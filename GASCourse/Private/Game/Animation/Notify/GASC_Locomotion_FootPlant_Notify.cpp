@@ -16,6 +16,9 @@ void UGASC_Locomotion_FootPlant_Notify::Notify(USkeletalMeshComponent* MeshComp,
 {
 	Super::Notify(MeshComp, Animation, EventReference);
 
+	if (!IsValid(MeshComp))
+		return;
+
 	if (!MeshComp->DoesSocketExist(FootPlantNotifyName))
 	{
 		UE_LOGFMT(LogTemp, Warning, "{0} socket does not exist on {1}", FootPlantNotifyName, MeshComp->GetName());
@@ -33,12 +36,12 @@ void UGASC_Locomotion_FootPlant_Notify::Notify(USkeletalMeshComponent* MeshComp,
 			FVector StartLocation = MeshComp->GetSocketLocation(FootPlantNotifyName);
 			FVector TraceDirection = Owner->GetActorUpVector();
 			FVector EndLocation = StartLocation + (TraceDirection * -TraceDistance);
-			FCollisionQueryParams TraceParams(FName(TEXT("TargetTraceChannel")), false, Owner);
+			FCollisionQueryParams TraceParams(FName(TEXT("TargetTraceProfile")), false, Owner);
 			TraceParams.AddIgnoredActor(Owner);
 			TraceParams.bReturnPhysicalMaterial = true;
 
 			FTraceDelegate Delegate = FTraceDelegate::CreateUObject(this, &UGASC_Locomotion_FootPlant_Notify::TraceFootPlant, Owner);
-			World->AsyncLineTraceByProfile(EAsyncTraceType::Single, StartLocation, EndLocation, FName(TEXT("TargetTraceChannel")), TraceParams, &Delegate);
+			World->AsyncLineTraceByProfile(EAsyncTraceType::Single, StartLocation, EndLocation, FName(TEXT("TargetTraceProfile")), TraceParams, &Delegate);
 		}
 	}
 }
@@ -54,6 +57,9 @@ FString UGASC_Locomotion_FootPlant_Notify::GetNotifyName_Implementation() const
 
 void UGASC_Locomotion_FootPlant_Notify::TraceFootPlant(const FTraceHandle& InTraceHandle, FTraceDatum& InTraceDatum, AActor* InOwner) const
 {
+	// The asynchronous trace may complete after the actor has left the world.
+	if (!IsValid(InOwner) || !InOwner->GetWorld())
+		return;
 	bool bHasBlockingHit = false;
 	FHitResult FoundHitResult;
 	for (const FHitResult& HitResult : InTraceDatum.OutHits)

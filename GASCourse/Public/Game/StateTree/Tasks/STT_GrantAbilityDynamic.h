@@ -23,6 +23,13 @@ struct FInstanceDataAbilityData
 	UPROPERTY(EditAnywhere, Category="Ability")
 	FInstancedPropertyBag AbilityParams;
 
+    /** GAS rejection details retained in StateTree trace snapshots, including after exit. */
+    UPROPERTY(VisibleAnywhere, Category="Output")
+    FGameplayTagContainer ActivationFailureTags;
+
+    UPROPERTY(VisibleAnywhere, Category="Output")
+    FString ActivationFailureReason;
+
 	/** Delegate binding handle for OnAbilityEnded */
 	FDelegateHandle AbilityEndedDelegateHandle;
 
@@ -37,6 +44,7 @@ struct FInstanceDataAbilityData
 	bool bGrantedByTask   = false;
 	bool bActivated       = false;
 	bool bAbilityEnded    = false;
+	uint64 EnteredFrame = MAX_uint64;
 
 };
 
@@ -65,6 +73,9 @@ struct GASCOURSE_API FGrantAbilityDynamicTask : public FStateTreeTaskCommonBase
 		const FStateTreeTransitionResult& Transition) const override;
 
 	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+
+	/** Grant and activate immediately when ready; ticks only retry genuine readiness waits. */
+	EStateTreeRunStatus UpdateAbility(FStateTreeExecutionContext& Context) const;
 
 	// === Property bag schema ===
 	//

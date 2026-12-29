@@ -63,7 +63,8 @@ bool FGASC_MeleeInstancedWeaponTest::RunTest(const FString& Parameters)
   TestTrue(TEXT("Start includes instance translation rotation and scale"), Samples[0].Equals(InstanceWorld.TransformPosition(Start->RelativeLocation)));
   TestTrue(TEXT("End includes instance translation rotation and scale"), Samples[2].Equals(InstanceWorld.TransformPosition(End->RelativeLocation)));
  }
- const FGuid Window = FGuid::NewGuid(); System->RequestMeleeTraceWindow(Actor, {Data}, Window);
+	FDataTableRowHandle HitContextRowHandle;
+ const FGuid Window = FGuid::NewGuid(); System->RequestMeleeTraceWindow(Actor, {Data}, Window, HitContextRowHandle);
  TestEqual(TEXT("Instanced weapon opens trace"), System->GetActiveTraces().Num(), 1);
  if (System->GetActiveTraces().Num() == 1)
   TestTrue(TEXT("Initial trace uses selected instance"), System->GetActiveTraces()[0].PreviousSocketTransform.GetLocation().Equals(InstanceWorld.TransformPosition(Start->RelativeLocation)));
@@ -136,7 +137,8 @@ bool FGASC_MeleeWeaponAttachmentTest::RunTest(const FString& Parameters)
  // Explicit attachment selection also wins over a pre-supplied mesh (including notify preview overrides).
  Data.SourceMeshComponent = Right;
  auto RightData = System->CreateShapeDataFromRow(Row); RightData.WeaponAttachmentSocket = TEXT("RightGrip");
- const FGuid Window = FGuid::NewGuid(); System->RequestMeleeTraceWindow(Actor, {Data, RightData}, Window);
+ FDataTableRowHandle HitContextRowHandle;
+ const FGuid Window = FGuid::NewGuid(); System->RequestMeleeTraceWindow(Actor, {Data, RightData}, Window, HitContextRowHandle);
  TestTrue(TEXT("Requested trace uses the selected hand"), System->GetActiveTraces().Num() == 2 && System->GetActiveTraces()[0].SourceMeshComponent.Get() == Left && System->GetActiveTraces()[1].SourceMeshComponent.Get() == Right);
  if (!System->GetActiveTraces().IsEmpty()) TestTrue(TEXT("Trace samples start at selected weapon socket"), System->GetActiveTraces()[0].PreviousSocketTransform.GetLocation().Equals(Left->GetSocketLocation(TEXT("Start"))));
  System->CancelMeleeTrace(Window);
@@ -158,7 +160,7 @@ bool FGASC_MeleeHitPolicyTest::RunTest(const FString& Parameters)
 		RetainedContext = Original;
 	}
 	TestTrue(TEXT("Copied hit contexts retain their authored tag storage"),
-		RetainedContext.OwnedHitContextTags.IsValid() && RetainedContext.HitContextTagsContainer == RetainedContext.OwnedHitContextTags.Get());
+		RetainedContext.OwnedHitContextTags.IsValid() && RetainedContext.HitContextTagsContainer == *RetainedContext.OwnedHitContextTags);
 	AActor* Target = GetMutableDefault<AActor>();
 	AActor* OtherTarget = GetMutableDefault<APawn>();
 	FGASC_MeleeHitLedger Ledger;
@@ -260,7 +262,8 @@ bool FGASC_MeleeTraceWorldTest::RunTest(const FString& Parameters)
 	Sweetspot.ShapeName = TEXT("Sweetspot");
 	Sweetspot.Rank = 1;
 	const FGuid Window = FGuid::NewGuid();
-	Subsystem->RequestMeleeTraceWindow(Attacker, {Sweetspot, Shape}, Window, EGASC_MeleeHitPolicy::OncePerTarget);
+	FDataTableRowHandle HitContextRowHandle;
+	Subsystem->RequestMeleeTraceWindow(Attacker, {Sweetspot, Shape}, Window, HitContextRowHandle, EGASC_MeleeHitPolicy::OncePerTarget);
 	if (!TestEqual(TEXT("Both authored shapes register"), Subsystem->GetActiveTraces().Num(), 2)) return false;
 	Source->SetWorldRotation(FRotator(0, 90, 0));
 	Subsystem->ProcessMeleeTraces(0.1f);
@@ -277,7 +280,7 @@ bool FGASC_MeleeTraceWorldTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("Stationary next update cannot repeat the old swing"), Sample.bAccepted);
 
 	const FGuid OtherWindow = FGuid::NewGuid();
-	Subsystem->RequestMeleeTraceWindow(Attacker, {Shape}, OtherWindow);
+	Subsystem->RequestMeleeTraceWindow(Attacker, {Shape}, OtherWindow, HitContextRowHandle);
 	TestTrue(TEXT("Cancel only the requested window"), Subsystem->CancelMeleeTrace(Window));
 	TestFalse(TEXT("Closing window is no longer active"), Subsystem->IsMeleeTraceInProgress(Window));
 	TestTrue(TEXT("Sibling notify survives"), Subsystem->IsMeleeTraceInProgress(OtherWindow));
@@ -351,7 +354,7 @@ bool FGASC_MeleeTraceWorldTest::RunTest(const FString& Parameters)
 	auto AnchoredShape = Subsystem->CreateShapeDataFromRow(Row);
 	const FGuid AnchorWindow = FGuid::NewGuid();
 	Subsystem->ClearDebugHistory();
-	Subsystem->RequestMeleeTraceWindow(Attacker, {AnchoredShape}, AnchorWindow);
+	Subsystem->RequestMeleeTraceWindow(Attacker, {AnchoredShape}, AnchorWindow, HitContextRowHandle);
 	TestTrue(TEXT("Single socket does not require an end socket"), Subsystem->IsMeleeTraceInProgress(AnchorWindow));
 	Subsystem->ProcessMeleeTraces(0.1f);
 	TestEqual(TEXT("Single socket produces one spatial sample"), Subsystem->GetDebugHistory().Num(), 1);
@@ -372,7 +375,7 @@ bool FGASC_MeleeTraceWorldTest::RunTest(const FString& Parameters)
 		auto SegmentShape = Subsystem->CreateShapeDataFromRow(Row);
 		const FGuid SegmentWindow = FGuid::NewGuid();
 		Subsystem->ClearDebugHistory();
-		Subsystem->RequestMeleeTraceWindow(Attacker, {SegmentShape}, SegmentWindow);
+		Subsystem->RequestMeleeTraceWindow(Attacker, {SegmentShape}, SegmentWindow, HitContextRowHandle);
 		Subsystem->ProcessMeleeTraces(0.1f);
 		const auto& History = Subsystem->GetDebugHistory();
 		if (TestTrue(TEXT("Two sockets retain spatial sampling"), History.Num() > 1))
@@ -401,7 +404,7 @@ bool FGASC_MeleeTraceWorldTest::RunTest(const FString& Parameters)
 	auto AimShape = Subsystem->CreateShapeDataFromRow(AimRow);
 	const FGuid AimWindow = FGuid::NewGuid();
 	Subsystem->ClearDebugHistory();
-	Subsystem->RequestMeleeTraceWindow(Attacker, {AimShape}, AimWindow);
+	Subsystem->RequestMeleeTraceWindow(Attacker, {AimShape}, AimWindow, HitContextRowHandle);
 	Subsystem->ProcessMeleeTraces(0.1f);
 	if (TestEqual(TEXT("Orientation socket adds no spatial samples"), Subsystem->GetDebugHistory().Num(), 1))
 	{
@@ -432,7 +435,7 @@ bool FGASC_MeleeTraceWorldTest::RunTest(const FString& Parameters)
 	AimShape = Subsystem->CreateShapeDataFromRow(AimRow);
 	const FGuid OffsetAimWindow = FGuid::NewGuid();
 	Subsystem->ClearDebugHistory();
-	Subsystem->RequestMeleeTraceWindow(Attacker, {AimShape}, OffsetAimWindow);
+	Subsystem->RequestMeleeTraceWindow(Attacker, {AimShape}, OffsetAimWindow, HitContextRowHandle);
 	Subsystem->ProcessMeleeTraces(0.1f);
 	if (TestEqual(TEXT("Offset aimed shape still has one spatial sample"), Subsystem->GetDebugHistory().Num(), 1))
 	{
@@ -444,7 +447,7 @@ bool FGASC_MeleeTraceWorldTest::RunTest(const FString& Parameters)
 	AimRow.OrientationSocket = TEXT("MissingAimSocket");
 	const FGuid MissingAimWindow = FGuid::NewGuid();
 	AddExpectedError(TEXT("Skipping invalid melee shape"), EAutomationExpectedErrorFlags::Contains, 1);
-	Subsystem->RequestMeleeTraceWindow(Attacker, {Subsystem->CreateShapeDataFromRow(AimRow)}, MissingAimWindow);
+	Subsystem->RequestMeleeTraceWindow(Attacker, {Subsystem->CreateShapeDataFromRow(AimRow)}, MissingAimWindow, HitContextRowHandle);
 	TestFalse(TEXT("Missing orientation socket rejects the trace"), Subsystem->IsMeleeTraceInProgress(MissingAimWindow));
 
 	// Persona can seek without firing NotifyEnd. Validate the real preview playhead instead.
@@ -462,7 +465,7 @@ bool FGASC_MeleeTraceWorldTest::RunTest(const FString& Parameters)
 	{
 		Preview->SetPosition(0.5f, false);
 		const FGuid PreviewWindow = FGuid::NewGuid();
-		Subsystem->RequestMeleeTraceWindow(Attacker, {AnchoredShape}, PreviewWindow);
+		Subsystem->RequestMeleeTraceWindow(Attacker, {AnchoredShape}, PreviewWindow, HitContextRowHandle);
 		Subsystem->SetNotifyPreviewContext(PreviewWindow, EmittingMesh, Montage, 0.25f, 0.75f);
 		Subsystem->OnWorldPostActorTick(World, LEVELTICK_ViewportsOnly, 0.1f);
 		TestTrue(TEXT("Preview draws inside the notify interval"), !Subsystem->LiveDebugSamples.IsEmpty());
@@ -479,7 +482,7 @@ bool FGASC_MeleeTraceWorldTest::RunTest(const FString& Parameters)
 	Segment.AnimPlayRate = 1.f; Segment.LoopingCount = 1;
 	Preview->SetPosition(1.5f, false);
 	const FGuid SequenceWindow = FGuid::NewGuid();
-	Subsystem->RequestMeleeTraceWindow(Attacker, {AnchoredShape}, SequenceWindow);
+	Subsystem->RequestMeleeTraceWindow(Attacker, {AnchoredShape}, SequenceWindow, HitContextRowHandle);
 	Subsystem->SetNotifyPreviewContext(SequenceWindow, EmittingMesh, Animation, 0.25f, 0.75f);
 	Subsystem->PrunePreviewWindows();
 	TestTrue(TEXT("Sequence notify uses the montage segment's local time"), Subsystem->IsMeleeTraceInProgress(SequenceWindow));
@@ -590,7 +593,7 @@ bool FGASC_MeleeTraceWorldTest::RunTest(const FString& Parameters)
 	{
 		TestTrue(TEXT("Skeletal asset creates a skeletal component"), SkeletalWeapon->IsA<USkeletalMeshComponent>());
 		const FGuid CleanupWindow = FGuid::NewGuid();
-		Subsystem->RequestMeleeTraceWindow(Attacker, {AnchoredShape}, CleanupWindow);
+		Subsystem->RequestMeleeTraceWindow(Attacker, {AnchoredShape}, CleanupWindow, HitContextRowHandle);
 		Subsystem->SetNotifyPreviewWeapon(CleanupWindow, SkeletalWeapon);
 		Subsystem->SetNotifyPreviewContext(CleanupWindow, EmittingMesh, Montage, 0.25f, 0.75f);
 		Subsystem->PrunePreviewWindows();

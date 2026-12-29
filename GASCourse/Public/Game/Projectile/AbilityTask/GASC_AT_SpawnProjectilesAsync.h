@@ -22,8 +22,8 @@ struct FGASCSpawnedProjectiles
 	TObjectPtr<AGASCourseProjectile> LastSpawnedProjectile;
 };
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnProjectileSpawned, FGASCSpawnedProjectiles, Projectile);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnAllProjectilesSpawned, FGASCSpawnedProjectiles, AllProjectiles);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnProjectileSpawned, FGASCSpawnedProjectiles, Projectiles);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnAllProjectilesSpawned, FGASCSpawnedProjectiles, Projectiles);
 
 /**
  * @class UGASC_AT_SpawnProjectilesInShape

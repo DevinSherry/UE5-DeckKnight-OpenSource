@@ -21,7 +21,8 @@ struct FCardInstance
 {
 	GENERATED_BODY()
 	
-	UPROPERTY(BlueprintReadOnly, SaveGame)
+	// A new card intentionally receives a unique ID; this is not an uninitialized struct field.
+	UPROPERTY(BlueprintReadOnly, SaveGame, meta = (IgnoreForMemberInitializationTest))
 	FGuid CardInstanceId = FGuid::NewGuid();
 	
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, SaveGame)

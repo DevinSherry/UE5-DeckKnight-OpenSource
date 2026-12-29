@@ -8,6 +8,7 @@
 #define STENCIL_FRIENDLY_OUTLINE 2
 #define STENCIL_STATUS_BURN_OUTLINE 3
 #define STENCIL_STATUS_FROZEN_OUTLINE 4
+#define STENCIL_DEFAULT_OUTLINE       5
 
 //Current Class Name + Function Name where this is called!
 #define GASCOURSE_CUR_CLASS_FUNC (FString(__FUNCTION__))

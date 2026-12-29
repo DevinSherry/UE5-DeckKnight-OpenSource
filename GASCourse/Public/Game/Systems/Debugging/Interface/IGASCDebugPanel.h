@@ -24,6 +24,8 @@ public:
 
 	virtual const char* GetDebugPanelName() const = 0;
 	virtual void DrawDebugPanel(bool & bOpen) = 0;
+	/** Draw independently opened companion windows even when the main panel is closed. */
+	virtual void DrawAuxiliaryPanels() {}
 	/** Release transient world visuals when the hub closes a panel. */
 	virtual void OnDebugPanelClosed() {}
 

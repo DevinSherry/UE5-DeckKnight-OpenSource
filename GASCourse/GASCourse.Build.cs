@@ -16,6 +16,7 @@ public class GASCourse : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
+			"MontageRetiming",
 			"InputCore",
 			"PhysicsCore",
 			"EnhancedInput",
@@ -41,18 +42,28 @@ public class GASCourse : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new[]
 		{
 			"AssetRegistry",
+            "DataRegistry",
+            "RenderCore",
+            "RHI",
 			"AIModule",
 			"NetCore",
 			"MotionWarping",
 			"StateTreeModule",
 			"GameplayStateTreeModule", 
 			"Slate",
+			"SlateCore",
 			"PropertyBindingUtils",
 		});
 
 		if (Target.Configuration != UnrealTargetConfiguration.Shipping)
 		{
+			if (Target.Platform == UnrealTargetPlatform.Win64) PublicSystemLibraries.AddRange(new[] { "Ole32.lib", "Shell32.lib", "Uuid.lib" });
 			PublicDependencyModuleNames.Add("ImGui");
+			PrivateDependencyModuleNames.AddRange(new[] { "TraceServices", "TraceAnalysis" });
+			if (Target.Platform == UnrealTargetPlatform.Win64 && Target.Type != TargetType.Editor)
+			{
+				RuntimeDependencies.Add(System.IO.Path.Combine(EngineDirectory, "Binaries/Win64/UnrealTraceServer.exe"), StagedFileType.NonUFS);
+			}
 		}
 
 		if (Target.Type == TargetType.Editor)
@@ -64,6 +75,7 @@ public class GASCourse : ModuleRules
 				"StructUtilsEditor",
 				"BlueprintGraph",
 				"AssetTools",
+                "ContentBrowser",
 				"Kismet",
 				"StateTreeEditorModule" 
 			});

@@ -2,8 +2,12 @@
 
 
 #include "Game/GameplayAbilitySystem/Tasks/WaitOverlap/GASCourse_WaitOverlapTask.h"
+
+#include "AbilitySystemGlobals.h"
 #include "Game/Character/NPC/GASCourseNPC_Base.h"
 #include "Components/SphereComponent.h"
+#include "Engine/World.h"
+#include "Abilities/GameplayAbilityTargetTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GASCourse_WaitOverlapTask)
 
@@ -17,36 +21,107 @@ void UGASCourse_WaitOverlapTask::OnComponentOverlapCallback(UPrimitiveComponent*
 	AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep,
 	const FHitResult& SweepResult)
 {
-	if(OtherActor && !OverlappedActors.Contains(OtherActor))
+	UWorld* World = GetWorld();
+	if (!World || !ShouldBroadcastAbilityTaskDelegates() || !TryAcceptOverlap(OtherActor, World->GetAudioTimeSeconds()))
 	{
-		// Construct TargetData
-		FGameplayAbilityTargetData_SingleTargetHit * TargetData = new FGameplayAbilityTargetData_SingleTargetHit(SweepResult);
+		return;
+	}
 
-		// Give it a handle and return
-		FGameplayAbilityTargetDataHandle	Handle;
-		Handle.Data.Add(TSharedPtr<FGameplayAbilityTargetData>(TargetData));
-		if (ShouldBroadcastAbilityTaskDelegates())
+	FGameplayAbilityTargetDataHandle Handle;
+	Handle.Add(new FGameplayAbilityTargetData_SingleTargetHit(SweepResult));
+	// Commit before listeners can shake the target, re-enter this callback, or end the task.
+	OnOverlap.Broadcast(Handle);
+}
+
+bool UGASCourse_WaitOverlapTask::TryAcceptOverlap(AActor* OtherActor, double CurrentTime)
+{
+	if (!IsValid(OtherActor) || OtherActor->IsActorBeingDestroyed() || OtherActor == OwningActor)
+	{
+		return false;
+	}
+
+	for (auto It = OverlappedActors.CreateIterator(); It; ++It)
+	{
+		if (!It->IsValid()) { It.RemoveCurrent(); }
+	}
+	for (auto It = TargetCooldownEndTimes.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid() || It.Value() <= CurrentTime) { It.RemoveCurrent(); }
+	}
+
+	if (OverlappedActors.Contains(OtherActor) || (!bTriggerOnce && TargetCooldownEndTimes.Contains(OtherActor)))
+	{
+		return false;
+	}
+	
+	if (ActorsToIgnore.Contains(OtherActor))
+	{
+		return false;
+	}
+	
+	if (!OptionalTagQueryFilter.IsEmpty())
+	{
+		if (UAbilitySystemComponent* TargetAbilitySystemComponent = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(OtherActor))
 		{
-			OnOverlap.Broadcast(Handle);
+			FGameplayTagContainer TargetOwnedTags;
+			TargetAbilitySystemComponent->GetOwnedGameplayTags(TargetOwnedTags);
+			if (!OptionalTagQueryFilter.Matches(TargetOwnedTags))
+			{
+				return false;
+			}
 		}
-		OverlappedActors.Add(OtherActor);
+	}
+
+	OverlappedActors.Add(OtherActor);
+	if (!bTriggerOnce && MinimumTargetCooldown > 0.0f)
+	{
+		TargetCooldownEndTimes.Add(OtherActor, CurrentTime + MinimumTargetCooldown);
+	}
+	return true;
+}
+
+void UGASCourse_WaitOverlapTask::OnComponentEndOverlapCallback(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor,
+	UPrimitiveComponent* OtherComp, int32 OtherBodyIndex)
+{
+	if (!bTriggerOnce && OverlappedActors.Contains(OtherActor))
+	{
+		OverlappedActors.Remove(OtherActor);
 	}
 }
 
 void UGASCourse_WaitOverlapTask::Activate()
 {
-	if (InitializeOverlapComponent())
+	//Don't initialize overlap component in this way first? Check if its valid, then bind, then initialize?
+	if (OwningActor)
 	{
-		OverlapComponent->OnComponentBeginOverlap.AddDynamic(this, &UGASCourse_WaitOverlapTask::OnComponentOverlapCallback);
+		OverlapComponent = NewObject<USphereComponent>(GetAvatarActor(), USphereComponent::StaticClass());
+		if(OverlapComponent)
+		{
+			OverlapComponent->OnComponentBeginOverlap.AddDynamic(this, &UGASCourse_WaitOverlapTask::OnComponentOverlapCallback);
+			OverlapComponent->OnComponentEndOverlap.AddDynamic(this, &UGASCourse_WaitOverlapTask::OnComponentEndOverlapCallback);
+			InitializeOverlapComponent();
+			
+#if WITH_EDITOR
+			if(bDebugDraw)
+			{
+				OverlapComponent->SetHiddenInGame(false);
+			}
+#endif
+		}
 	}
 }
 
-UGASCourse_WaitOverlapTask* UGASCourse_WaitOverlapTask::WaitForOverlap(UGameplayAbility* OwningAbility,
-	float InSphereRadius, bool bInDebugDraw)
+UGASCourse_WaitOverlapTask* UGASCourse_WaitOverlapTask::WaitForOverlap(UGameplayAbility* OwningAbility, TArray<AActor*> ActorsToIgnore, FGameplayTagQuery OptionalTagQueryFilter, 
+	float InSphereRadius, bool bTriggerOnce, bool bInDebugDraw, float MinimumTargetCooldown)
 {
 	UGASCourse_WaitOverlapTask* MyObj = NewAbilityTask<UGASCourse_WaitOverlapTask>(OwningAbility);
 	MyObj->SphereRadius = InSphereRadius;
+	MyObj->ActorsToIgnore = ActorsToIgnore;
+	MyObj->OptionalTagQueryFilter = OptionalTagQueryFilter;
+	MyObj->bTriggerOnce = bTriggerOnce;
 	MyObj->bDebugDraw = bInDebugDraw;
+	MyObj->MinimumTargetCooldown = FMath::IsFinite(MinimumTargetCooldown) ? FMath::Max(0.0f, MinimumTargetCooldown) : 0.5f;
+	MyObj->OwningActor = OwningAbility->GetAvatarActorFromActorInfo();
 	return MyObj;
 }
 
@@ -55,64 +130,29 @@ void UGASCourse_WaitOverlapTask::OnDestroy(bool AbilityEnded)
 	if (OverlapComponent)
 	{
 		OverlapComponent->OnComponentBeginOverlap.RemoveDynamic(this, &UGASCourse_WaitOverlapTask::OnComponentOverlapCallback);
+		OverlapComponent->OnComponentEndOverlap.RemoveDynamic(this, &UGASCourse_WaitOverlapTask::OnComponentEndOverlapCallback);
 		OverlapComponent->DestroyComponent();
 	}
 
 	OverlappedActors.Empty();
+	TargetCooldownEndTimes.Empty();
 	Super::OnDestroy(AbilityEnded);
 }
 
 bool UGASCourse_WaitOverlapTask::InitializeOverlapComponent()
 {
-	if(const AActor* ActorOwner = GetAvatarActor())
+	if (OverlapComponent)
 	{
-		OverlapComponent = NewObject<USphereComponent>(GetAvatarActor(), USphereComponent::StaticClass());
-		if(OverlapComponent)
-		{
-#if WITH_EDITOR
-			if(bDebugDraw)
-			{
-				OverlapComponent->SetHiddenInGame(false);
-			}
-#endif 			
-			OverlapComponent->SetSphereRadius(SphereRadius);
-			OverlapComponent->SetupAttachment(ActorOwner->GetRootComponent());
-			OverlapComponent->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-			OverlapComponent->SetCollisionResponseToAllChannels(ECR_Ignore);
-			OverlapComponent->SetCollisionProfileName(TEXT("OverlapOnlyPawn"), true);
-			OverlapComponent->RegisterComponent();
-			OverlapComponent->UpdateOverlaps();
-
-			TArray<AActor*> InitialOverlappingActors;
-			OverlapComponent->GetOverlappingActors(InitialOverlappingActors);
-			
-			TArray<TWeakObjectPtr<AActor>> WeakActorArray;
-			WeakActorArray.Reserve(InitialOverlappingActors.Num());
-			for(AActor* Actor : InitialOverlappingActors)
-			{
-				if(Actor && Actor != GetAvatarActor())
-				{
-					WeakActorArray.Add(Actor);
-					OverlappedActors.Add(Actor);
-				}
-			}
-
-			if(!OverlappedActors.IsEmpty())
-			{
-				FGameplayAbilityTargetData_ActorArray* TargetData_Actors = new FGameplayAbilityTargetData_ActorArray();
-				TargetData_Actors->SetActors(WeakActorArray);
-			
-				// Give it a handle and return
-				FGameplayAbilityTargetDataHandle	Handle;
-				Handle.Data.Add(TSharedPtr<FGameplayAbilityTargetData>(TargetData_Actors));
-
-				if (ShouldBroadcastAbilityTaskDelegates())
-				{
-					OnOverlap.Broadcast(Handle);
-				}
-			}
-		}
+		OverlapComponent->SetSphereRadius(SphereRadius);
+		OverlapComponent->SetupAttachment(OwningActor->GetRootComponent());
+		OverlapComponent->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		OverlapComponent->SetCollisionResponseToAllChannels(ECR_Ignore);
+		OverlapComponent->SetCollisionProfileName(TEXT("OverlapOnlyPawn_Custom"), true);
+		OverlapComponent->ComponentTags.Add(FName("CombatOverlap"));
+		OverlapComponent->RegisterComponent();
+		OverlapComponent->UpdateOverlaps();
+		
+		return true;
 	}
-
-	return OverlapComponent ? true : false; 
+	return false;
 }

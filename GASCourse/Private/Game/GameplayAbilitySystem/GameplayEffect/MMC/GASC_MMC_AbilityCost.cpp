@@ -2,6 +2,8 @@
 
 
 #include "Game/GameplayAbilitySystem/GameplayEffect/MMC/GASC_MMC_AbilityCost.h"
+
+#include "AbilitySystemComponent.h"
 #include "Game/GameplayAbilitySystem/GASCourseGameplayAbility.h"
 
 float UGASC_MMC_AbilityCost::CalculateBaseMagnitude_Implementation(const FGameplayEffectSpec& Spec) const

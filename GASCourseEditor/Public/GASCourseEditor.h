@@ -14,4 +14,5 @@ public:
 private:
 	TSharedPtr<struct FGraphPanelPinFactory> BitmaskPinFactory;
 	TSharedPtr<class FGASC_MeleeRewindExtension> MeleeRewindExtension;
+	TSharedPtr<class FGASC_StateTreeRewindExtension> StateTreeRewindExtension;
 };

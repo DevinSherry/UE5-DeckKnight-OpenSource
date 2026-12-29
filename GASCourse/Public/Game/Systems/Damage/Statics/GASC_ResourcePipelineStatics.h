@@ -16,6 +16,10 @@ class GASCOURSE_API UGASC_ResourcePipelineStatics : public UBlueprintFunctionLib
 	GENERATED_BODY()
 	
 public:
+
+	/** True for blocking contacts and identified nonblocking overlaps, including AoE acquisition hits. */
+	UFUNCTION(BlueprintPure, Category="Damage|HitContext")
+	static bool HasHitResultData(const FHitResult& HitResult);
 	
 	/** ==== FHitContext helpers ==== */
 
@@ -53,6 +57,9 @@ public:
 	
 	UFUNCTION(BlueprintCallable, Category = "Damage Pipeline")
 	static bool UnRegisterActorOnHit(AActor* Listener, EHitEventType HitEvent , FOnHitApplied_Event Callback);
+	
+	UFUNCTION(BlueprintCallable, Category="Resource Pipeline|Hit")
+	static bool SendHitRequest(const AActor* Instigator, FHitContext HitContext);
 	
 	UFUNCTION(BlueprintCallable, Category = "Damage Pipeline")
 	static bool RegisterActorOnDamageEvent(UObject* Listener, EOnDamageEventType DamageEvent , FOnDamageApplied_Event Callback);

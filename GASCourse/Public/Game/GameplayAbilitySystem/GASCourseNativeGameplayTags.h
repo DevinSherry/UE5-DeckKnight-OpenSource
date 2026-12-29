@@ -75,6 +75,7 @@ UE_DECLARE_GAMEPLAY_TAG_EXTERN(DamageType_Physical);
 UE_DECLARE_GAMEPLAY_TAG_EXTERN(DamageType_Elemental);
 UE_DECLARE_GAMEPLAY_TAG_EXTERN(DamageType_Elemental_Fire);
 UE_DECLARE_GAMEPLAY_TAG_EXTERN(DamageType_Healing);
+UE_DECLARE_GAMEPLAY_TAG_EXTERN(DamageInstance_AoE);
 
 UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Gameplay);
 UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_OnDeath);
@@ -120,3 +121,17 @@ private:
 
 	static FGASCourseNativeGameplayTags GameplayTags;
 };
+// AoE lifecycle summaries and final selected-recipient notifications.
+UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Gameplay_AreaOfEffect_Telegraph);
+UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Gameplay_AreaOfEffect_Activation);
+UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Gameplay_AreaOfEffect_Pulse);
+UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Gameplay_AreaOfEffect_Ended);
+UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Gameplay_AreaOfEffect_OwnershipChanged);
+UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Gameplay_AreaOfEffect_Enter);
+UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Gameplay_AreaOfEffect_Exit);
+UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Gameplay_AreaOfEffect_SelectedTarget);
+
+/** Normalized AoE strength supplied to Gameplay Effects via SetByCaller. */
+UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Proximity_Strength);
+/** Status used by the asset-free utility-field example. */
+UE_DECLARE_GAMEPLAY_TAG_EXTERN(Status_AoE_ExampleUtility);

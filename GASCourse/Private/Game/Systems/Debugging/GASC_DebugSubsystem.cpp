@@ -10,15 +10,23 @@
 #include "Game/Systems/Debugging/Panels/FGASC_CardHandUILayoutDebug.h"
 #include "Game/Systems/Debugging/Panels/FGASC_PlayerDeckManagerPanel.h"
 #include "Game/Systems/Debugging/Panels/FGASC_ShakeCharacterDebugPanel.h"
+#include "Game/Systems/Debugging/Panels/FGASC_TimeDilationDebugPanel.h"
 #include "Game/Systems/Debugging/Panels/FGASC_MeleeTraceDebugPanel.h"
+#include "Game/Systems/Debugging/Panels/FGASC_AoEDebugPanel.h"
 #include "Game/Systems/Debugging/Panels/FGASC_TargetingDebugPanel.h"
+#include "Game/Systems/Debugging/Panels/FGASC_StateTreeDebugPanel.h"
 #include "Game/Systems/Debugging/Panels/FGASC_WaveManagerPanel.h"
 #include "Game/Systems/Debugging/Panels/GASCResourceModifcationEventsPanel.h"
 
 void UGASC_DebugSubsystem::Tick(float DeltaTime)
 {
-	if (UWorld* World = GetWorld())
+	if (UWorld* World = GetWorld(); IsValid(World) && !World->bIsTearingDown && !World->IsBeingCleanedUp())
 	{
+#if WITH_STATETREE_TRACE_DEBUGGER
+		auto StateTreeDebug=FGASC_StateTreeDebug::Get();
+		if (!StateTreeDebug->World.IsValid() || StateTreeDebug->World->bIsTearingDown || StateTreeDebug->World->IsBeingCleanedUp())
+			StateTreeDebug->RefreshCandidates(World);
+#endif
 		CacheAllPawns(World);
 		DebugHub.UpdateCachedPawns(CachedPawns);
 		DrawImGui();
@@ -40,12 +48,20 @@ void UGASC_DebugSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	DebugHub.RegisterDebugPanel(MakeShared<FGASC_CardHandUILayoutDebug>());
 	DebugHub.RegisterDebugPanel(MakeShared<FGASC_PlayerDeckManagerPanel>());
 	DebugHub.RegisterDebugPanel(MakeShared<FGASC_ShakeCharacterDebugPanel>());
+	DebugHub.RegisterDebugPanel(MakeShared<FGASC_TimeDilationDebugPanel>(GetGameInstance()));
 	DebugHub.RegisterDebugPanel(MakeShared<FGASC_MeleeTraceDebugPanel>(GetWorld()));
+	DebugHub.RegisterDebugPanel(MakeShared<FGASC_AoEDebugPanel>(GetGameInstance()));
 	DebugHub.RegisterDebugPanel(MakeShared<FGASC_TargetingDebugPanel>(GetGameInstance()));
+#if WITH_STATETREE_TRACE_DEBUGGER
+	DebugHub.RegisterDebugPanel(MakeShared<FGASC_StateTreeDebugPanel>(GetWorld()));
+#endif
 }
 
 void UGASC_DebugSubsystem::Deinitialize()
 {
+#if WITH_STATETREE_TRACE_DEBUGGER
+	FGASC_StateTreeDebug::Get()->StopStandalone();
+#endif
 	DebugHub.ResetDebugPanels();
 	Super::Deinitialize();
 }

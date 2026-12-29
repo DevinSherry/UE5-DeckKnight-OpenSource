@@ -4,11 +4,19 @@
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "InputAction.h"
+#include "Game/Input/GASC_InputDiagnostics.h"
 #include "TimerManager.h"
 #include "Game/Character/Player/GASCoursePlayerController.h"
 #include "Game/GameplayAbilitySystem/GASCourseAbilitySystemComponent.h"
 #include "GASCourse/GASCourseCharacter.h"
 #include "VisualLogger/VisualLogger.h"
+#include "Game/Systems/Debugging/GASC_StateTreeDebug.h"
+#if !UE_BUILD_SHIPPING && WITH_STATETREE_TRACE_DEBUGGER
+#include "Debugger/StateTreeTrace.h"
+#define GASC_INPUT_DEBUG(Format, ...) do { if (UE_TRACE_CHANNELEXPR_IS_ENABLED(StateTreeDebugChannel)) GASC_StateTreeDiagnostic(this, TEXT("Input"), FString::Printf(Format, ##__VA_ARGS__)); } while (false)
+#else
+#define GASC_INPUT_DEBUG(...)
+#endif
 
 DEFINE_LOG_CATEGORY(LOG_GASC_InputBufferComponent);
 
@@ -40,8 +48,7 @@ void UGASC_InputBufferComponent::TickComponent(float DeltaTime, ELevelTick TickT
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	
-	// Clear the one-frame latch
-	StateTreeQueue.bOpenedThisFrame = false;
+
 }
 
 
@@ -49,6 +56,11 @@ bool UGASC_InputBufferComponent::QueueStateTreeEventOncePerActionPerFrame(const 
 {
 	if (!Action || !Tag.IsValid())
 		return false;
+	if (GASCInputDiagnostics::IsEnabled())
+	{
+		UE_LOG(LogTemp, Display, TEXT("[DeckInput] Action Frame=%llu Action=%s Event=%s Tag=%s Value=%s Buffered=%d"),
+			GFrameCounter, *Action->GetName(), *UEnum::GetValueAsString(TriggerEvent), *Tag.ToString(), *InputActionValue.ToString(), bWasBufferedAction);
+	}
 	
 	FGASC_STInputEventPayload PendingInputEventPayload;
 
@@ -60,22 +72,25 @@ bool UGASC_InputBufferComponent::QueueStateTreeEventOncePerActionPerFrame(const 
 	
 	if (bIsInputCategoryBlockingInput && !bIsInputCategoryBufferOpen && TriggerEvent == ETriggerEvent::Triggered)
 	{
+		GASC_INPUT_DEBUG(TEXT("Rejected: category blocked | %s | %s | %s"), *GetNameSafe(Action), *Tag.ToString(), *InputCategoryTag.ToString());
 		UE_VLOG_UELOG(this, LOG_GASC_InputBufferComponent, Verbose, TEXT("%s: Input attempted to be buffered via state tree but %s category buffer is not open and is blocked."), 
 			*Action->GetName(), *InputCategoryTag.ToString());
 		return false;
 	}
 	
-	// Once per action per frame
-	const TObjectPtr<const UInputAction> Key(Action);
-	uint64& LastFrame = StateTreeQueue.LastAcceptedFrameByAction.FindOrAdd(Key);
-	if (LastFrame == Frame)
-		return false;
-	LastFrame = Frame;
+	// Deduplicate held samples, but never suppress a release arriving in the same frame.
+	if (TriggerEvent == ETriggerEvent::Triggered)
+	{
+		const TObjectPtr<const UInputAction> Key(Action);
+		const uint64* LastFrame = StateTreeQueue.LastAcceptedFrameByAction.Find(Key);
+		if (LastFrame && *LastFrame == Frame)
+		{
+			GASC_INPUT_DEBUG(TEXT("Rejected: duplicate held sample | %s | %s"), *GetNameSafe(Action), *Tag.ToString());
+			return false;
+		}
+		StateTreeQueue.LastAcceptedFrameByAction.Add(Key, Frame);
+	}
 
-	// Optional: only allow one queued event per frame total
-	if (StateTreeQueue.LastQueuedFrame == Frame)
-		return false;
-	
 	FVector MovementInputDirection = CachedMovementInputVector;
 	if (OwningCharacter)
 	{
@@ -97,47 +112,57 @@ bool UGASC_InputBufferComponent::QueueStateTreeEventOncePerActionPerFrame(const 
 	UE_VLOG_UELOG(this, LOG_GASC_InputBufferComponent, Verbose, TEXT("%s: Queued state tree input event: Input Action Value: %s, Was Buffered: %s, Cached Input Direction: %s"), 
 		*Action->GetName(), *InputActionValue.ToString(), bWasBufferedAction ? TEXT("true") : TEXT("false"), *MovementInputDirection.ToString());
 
-	StateTreeQueue.LastQueuedFrame = Frame;
-	StateTreeQueue.bHasPending = true;
-	StateTreeQueue.PendingTag = Tag;
-	StateTreeQueue.InputEventPayload = PendingInputEventPayload;
-	
-	//InputBufferTimeoutFlush();
-	
+	FGASC_QueuedStateTreeInputEvent* Pending = StateTreeQueue.PendingEvents.FindByPredicate(
+		[Action](const FGASC_QueuedStateTreeInputEvent& Event) { return Event.Payload.InputAction == Action; });
+	if (!Pending)
+	{
+		Pending = &StateTreeQueue.PendingEvents.AddDefaulted_GetRef();
+	}
+	else
+	{
+		GASC_INPUT_DEBUG(TEXT("Replaced pending action | %s | previous=%s | next=%s"), *GetNameSafe(Action), *Pending->Tag.ToString(), *Tag.ToString());
+	}
+	Pending->Tag = Tag;
+	Pending->Payload = PendingInputEventPayload;
+	GASC_INPUT_DEBUG(TEXT("Queued | %s | %s | category=%s | open=%d blocked=%d | value=%s"), *GetNameSafe(Action), *Tag.ToString(), *InputCategoryTag.ToString(), bIsInputCategoryBufferOpen, bIsInputCategoryBlockingInput, *InputActionValue.ToString());
 	return true;
 }
 
 bool UGASC_InputBufferComponent::ConsumeQueuedStateTreeEvent(FGameplayTag& OutTag, FGASC_STInputEventPayload& OutPayload)
 {
-	// Guard before reading the payload - the category below is inferred from it, and a consumed or
-	// never-populated queue would infer from a stale action and still report success.
-	if (!HasPendingInputBufferEvent())
+	// Skip buffered/blocked categories rather than letting the first event block the whole queue.
+	for (int32 Index = 0; Index < StateTreeQueue.PendingEvents.Num(); ++Index)
 	{
-		return false;
-	}
+		const FGASC_QueuedStateTreeInputEvent& Event = StateTreeQueue.PendingEvents[Index];
+		const FGameplayTag Category = FindCategoryTagForInputAction(Event.Payload.InputAction);
+		if (IsInputBufferOpenForCategory(Category) || IsInputBlockedForCategory(Category)
+			|| (Category.IsValid() && StateTreeQueue.OpenedFrame == GFrameCounter))
+		{
+			GASC_INPUT_DEBUG(TEXT("Deferred | %s | %s | category=%s | open=%d blocked=%d openedThisFrame=%d"), *GetNameSafe(Event.Payload.InputAction), *Event.Tag.ToString(), *Category.ToString(), IsInputBufferOpenForCategory(Category), IsInputBlockedForCategory(Category), StateTreeQueue.OpenedFrame == GFrameCounter);
+			continue;
+		}
 
-	const FGameplayTag InputCategoryTag = FindCategoryTagForInputAction(StateTreeQueue.InputEventPayload.InputAction);
-	if (IsInputBufferOpenForCategory(InputCategoryTag) || IsInputBlockedForCategory(InputCategoryTag))
-	{
-		return false;
+		OutTag = Event.Tag;
+		OutPayload = Event.Payload;
+		GASC_INPUT_DEBUG(TEXT("Dispatched to StateTree | %s | %s"), *GetNameSafe(Event.Payload.InputAction), *Event.Tag.ToString());
+		StateTreeQueue.PendingEvents.RemoveAt(Index);
+		// Consuming one action must not flush other actions or reset frame deduplication.
+		OnInputBufferFlushedEvent.Broadcast();
+		return true;
 	}
-
-	OutTag = StateTreeQueue.PendingTag;
-	OutPayload = StateTreeQueue.InputEventPayload;
-	FlushInputBuffer(true);
-	return true;
+	return false;
 }
 
 void UGASC_InputBufferComponent::ResetStateTreeEventQueue()
 {
+	GASC_INPUT_DEBUG(TEXT("Queue reset | pending=%d"), StateTreeQueue.PendingEvents.Num());
 	StateTreeQueue.Reset();
 }
 
 void UGASC_InputBufferComponent::MarkInputBufferOpenedThisFrame()
 {
 	// Call this when your animation track opens the buffer on frame 0
-	StateTreeQueue.bOpenedThisFrame = true;
-	StateTreeQueue.LastQueuedFrame = GFrameCounter; // block same-frame queue
+	StateTreeQueue.OpenedFrame = GFrameCounter;
 }
 
 bool UGASC_InputBufferComponent::ResolveOwnerObjects()
@@ -300,12 +325,7 @@ void UGASC_InputBufferComponent::CloseInputBuffer_ForCategory_Implementation(con
 
 bool UGASC_InputBufferComponent::FlushInputBuffer(bool bStateTreeFlush)
 {
-#if !UE_BUILD_SHIPPING
-	FGASC_STInputEventPayload OutPayload = StateTreeQueue.InputEventPayload;
-	UE_VLOG_UELOG(this, LOG_GASC_InputBufferComponent, Verbose, TEXT("%s: Input Flushed state tree event: Input Action Value: %s, Was Buffered: %s, Cached Input Direction: %s"), 
-	*GetNameSafe(OutPayload.InputAction), *OutPayload.InputActionValue.ToString(), OutPayload.bWasBufferedAction ? TEXT("true") : TEXT("false"), *OutPayload.InputDirection.ToString());
-#endif
-	
+
 	if (bStateTreeFlush)
 	{
 		StateTreeQueue.Reset();
@@ -456,9 +476,9 @@ TArray<UInputAction*> UGASC_InputBufferComponent::GetBufferedInputActions() cons
 	TArray<UInputAction*> Result;
 	Result.Reserve(BufferedInputActions.Num());
 
-	for (const TObjectPtr<UInputAction>& Action : BufferedInputActions)
+	for (UInputAction* Action : BufferedInputActions)
 	{
-		Result.Add(Action.Get());
+		Result.Add(Action);
 	}
 
 	return Result;

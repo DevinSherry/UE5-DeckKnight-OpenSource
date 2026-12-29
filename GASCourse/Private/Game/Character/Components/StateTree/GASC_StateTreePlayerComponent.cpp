@@ -8,7 +8,7 @@
 UGASC_StateTreePlayerComponent::UGASC_StateTreePlayerComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	SetTickGroup(TG_EndPhysics);
+	SetTickGroup(TG_PrePhysics);
 }
 
 TSubclassOf<UStateTreeSchema> UGASC_StateTreePlayerComponent::GetSchema() const

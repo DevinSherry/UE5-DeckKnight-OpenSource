@@ -52,42 +52,36 @@ struct FGASC_STInputEventPayload
 };
 
 USTRUCT()
-struct FGASC_StateTreeEventQueue
+struct FGASC_QueuedStateTreeInputEvent
 {
 	GENERATED_BODY()
 
 	UPROPERTY(Transient)
-	bool bHasPending = false;
+	FGameplayTag Tag;
 
 	UPROPERTY(Transient)
-	FGameplayTag PendingTag;
+	FGASC_STInputEventPayload Payload;
+};
 
-	// Per action, last frame we accepted an event (once-per-action-per-frame)
+USTRUCT()
+struct FGASC_StateTreeEventQueue
+{
+	GENERATED_BODY()
+
+	// One latest pending event per action; a held weapon cannot overwrite evade/defense.
+	UPROPERTY(Transient)
+	TArray<FGASC_QueuedStateTreeInputEvent> PendingEvents;
+
 	UPROPERTY(Transient)
 	TMap<TObjectPtr<const UInputAction>, uint64> LastAcceptedFrameByAction;
 
-	// One pending event per frame (optional)
-	UPROPERTY(Transient)
-	uint64 LastQueuedFrame = MAX_uint64;
-
-	// Block “opened this frame” if you use animation buffer opening (optional latch)
-	UPROPERTY(Transient)
-	bool bOpenedThisFrame = false;
-	
-	UPROPERTY(Transient)
-	FGASC_STInputEventPayload InputEventPayload;
+	uint64 OpenedFrame = MAX_uint64;
 
 	void Reset()
 	{
-		bHasPending = false;
-		PendingTag = FGameplayTag(); // invalid/empty [5](https://forums.unrealengine.com/t/why-state-tree-on-state-completed-transition-does-not-work/2630123)
+		PendingEvents.Reset();
 		LastAcceptedFrameByAction.Reset();
-		LastQueuedFrame = MAX_uint64;
-		bOpenedThisFrame = false;
-		InputEventPayload.InputAction = nullptr;
-		InputEventPayload.InputActionValue = FInputActionValue();
-		InputEventPayload.bWasBufferedAction = false;
-		InputEventPayload.InputDirection = FVector::ZeroVector;
+		OpenedFrame = MAX_uint64;
 	}
 };
 
@@ -156,7 +150,9 @@ public:
 	FVector GetCachedMovementInputVector(bool bFlushMovementVector);
 	
 	UFUNCTION(BlueprintPure, Category="Input Buffer")
-	bool HasPendingInputBufferEvent() const { return StateTreeQueue.bHasPending && StateTreeQueue.PendingTag.IsValid(); }
+	bool HasPendingInputBufferEvent() const { return !StateTreeQueue.PendingEvents.IsEmpty(); }
+
+	int32 NumPendingInputBufferEvents() const { return StateTreeQueue.PendingEvents.Num(); }
 	
 	UFUNCTION(BlueprintCallable, Category="Input Buffer")
 	FORCEINLINE void SetInputBufferTimeout(float NewInputBufferTimeoutOverride)
@@ -246,6 +242,7 @@ protected:
 	FTimerHandle InputBufferOpenTimeoutHandle;
 	
 private:
+	friend class FGASCInputQueueInterruptTest;
 	
 	UPROPERTY(Transient)
 	FGASC_StateTreeEventQueue StateTreeQueue;

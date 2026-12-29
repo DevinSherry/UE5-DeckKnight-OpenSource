@@ -20,8 +20,11 @@ public class GASCourseEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new[]
 		{
 			"InputCore",
+            "EnhancedInput",
+			"ImGui",
 			"Slate",
 			"SlateCore",
+            "WorkspaceMenuStructure",
 			"UnrealEd",
 			"GraphEditor",
 			"BlueprintGraph",
@@ -29,6 +32,7 @@ public class GASCourseEditor : ModuleRules
 			"PropertyEditor",
 			"EditorSubsystem",
 			"GameplayAbilities",
+            "GameplayTags",
 			"DataValidation",
 			"RewindDebuggerInterface",
 			"TraceServices",
@@ -37,6 +41,12 @@ public class GASCourseEditor : ModuleRules
 			// editor-side types (UStateTreeEditorData, UStateTreeState, FStateTreeEditorNode) are not
 			// reachable without naming it here.
 			"StateTreeModule",
+            "GameplayStateTreeModule",
+            "PropertyBindingUtils",
+            "Niagara",
+            "NiagaraEditor",
+            "RenderCore",
+            "RHI",
 			"StateTreeEditorModule"
 		});
 	}

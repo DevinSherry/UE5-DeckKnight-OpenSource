@@ -51,7 +51,7 @@ struct FGASCGameplayTagQueryConditionInstanceData
  */
 
 USTRUCT(DisplayName="GAS Course Does Container Match Tag Query", Category="GASCourse| Gameplay Tags")
-struct FGASCGameplayTagQueryCondition : public FStateTreeConditionCommonBase
+struct GASCOURSE_API FGASCGameplayTagQueryCondition : public FStateTreeConditionCommonBase
 {
 	GENERATED_BODY()
 

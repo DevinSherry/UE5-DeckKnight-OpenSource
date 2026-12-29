@@ -5,8 +5,10 @@
 
 #include "AttributeSet.h"
 #include "GameplayTagContainer.h"
+#include "ScalableFloat.h"
 #include "Game/GameplayAbilitySystem/GASCourseNativeGameplayTags.h"
 #include "GASC_ResourcePipelineTypes.generated.h"
+
 
 // Log
 DECLARE_LOG_CATEGORY_EXTERN(LOG_GASC_ResourcePipelineSubsystem, Log, All);
@@ -50,30 +52,32 @@ struct FHitContext
 {
 	GENERATED_BODY()
 
-	UPROPERTY(BlueprintReadOnly, Category = "Hit Context")
-	TWeakObjectPtr<AActor> HitTarget = nullptr;
-	
-	UPROPERTY(BlueprintReadOnly, Category = "Hit Context")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit Context")
 	TWeakObjectPtr<AActor> HitInstigator = nullptr;
 	
-	UPROPERTY(BlueprintReadOnly, Category = "Hit Context")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit Context")
+	TWeakObjectPtr<AActor> HitTarget = nullptr;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Hit Context")
 	TWeakObjectPtr<AActor> OptionalSourceObject = nullptr;
 
 	// Non-UPROPERTY (internal only)
 	const FGameplayTagContainer* HitTargetTagsContainer     = nullptr;
 	const FGameplayTagContainer* HitInstigatorTagsContainer = nullptr;
-	const FGameplayTagContainer* HitContextTagsContainer    = nullptr;
+	
+	UPROPERTY(EditAnywhere,BlueprintReadWrite, Category = "Hit Context")
+	FGameplayTagContainer HitContextTagsContainer;
 
 	/** Keep authored per-hit tags alive when listeners retain a copy of this context. */
 	TSharedPtr<const FGameplayTagContainer> OwnedHitContextTags;
 	void SetOwnedHitContextTags(const FGameplayTagContainer& Tags)
 	{
 		OwnedHitContextTags = MakeShared<FGameplayTagContainer>(Tags);
-		HitContextTagsContainer = OwnedHitContextTags.Get();
+		HitContextTagsContainer = *OwnedHitContextTags.Get();
 	}
 
 	/** SAFELY STORED HitResult */
-	UPROPERTY(BlueprintReadOnly, Category="Hit Context")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Hit Context")
 	FHitResult HitResult;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Hit Context")
@@ -160,6 +164,30 @@ struct FDamagePipelineEffectOverTimeContext
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite)
 	bool bApplyValueOverTotalDuration = false;
+};
+
+USTRUCT(BlueprintType)
+struct FGASC_DamageContextData : public FTableRowBase
+{
+	GENERATED_USTRUCT_BODY()
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FScalableFloat DamageValue = 0.0f;
+	
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FGameplayTag DamageType = DamageType_Physical;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FGameplayTagContainer GrantedTags;
+};
+
+USTRUCT(BlueprintType)
+struct FGASC_HitContextData : public FTableRowBase
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite)
+	FGameplayTagContainer HitContextTags;
 };
 
 /**

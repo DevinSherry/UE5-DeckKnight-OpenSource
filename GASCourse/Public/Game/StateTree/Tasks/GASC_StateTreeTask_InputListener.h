@@ -15,13 +15,13 @@ struct FEnhancedInputListenerData
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Input")
     TObjectPtr<const UInputAction> InputAction = nullptr;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Input")
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Input",meta = (Categories = "Input.StateTree"))
     FGameplayTag TriggeredEventGameplayTag;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Input")
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Input",meta = (Categories = "Input.StateTree"))
     FGameplayTag CompletedGameplayTag;
 
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Input")
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Input", meta = (Categories = "Input.StateTree"))
     FGameplayTag CanceledGameplayTag;
 };
 

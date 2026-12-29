@@ -8,6 +8,7 @@
 #include "AbilitySystemComponent.h"
 #include "imgui.h"
 #include "Game/Systems/Damage/Debug/ResourcePipelineDebugSubsystem.h"
+#include "Game/Systems/Damage/Statics/GASC_ResourcePipelineStatics.h"
 #include "GameFramework/Pawn.h"
 #include "UObject/UnrealType.h"
 
@@ -378,7 +379,8 @@ void FGASCResourceModifcationEventsPanel::DrawDebugPanel(bool& bOpen)
             ImGui::PushTextWrapPos(colEnd);
 
             FString Tooltip;
-            if (Entry.HitResult.bBlockingHit)
+            const bool bHasHitResult = UGASC_ResourcePipelineStatics::HasHitResultData(Entry.HitResult);
+            if (bHasHitResult)
             {
                 UScriptStruct* HRStruct = FHitResult::StaticStruct();
                 for (TFieldIterator<FProperty> It(HRStruct); It; ++It)
@@ -409,7 +411,7 @@ void FGASCResourceModifcationEventsPanel::DrawDebugPanel(bool& bOpen)
             ImGui::EndChild();
 
             // ---- Hit Result Options Table ----
-            if (Entry.HitResult.bBlockingHit)
+            if (bHasHitResult)
             {
                 FString HitOptId = FString::Printf(TEXT("HitResultOptions##%i"), Entry.ResourceID);
                 auto HitOptAnsi = StringCast<ANSICHAR>(*HitOptId);

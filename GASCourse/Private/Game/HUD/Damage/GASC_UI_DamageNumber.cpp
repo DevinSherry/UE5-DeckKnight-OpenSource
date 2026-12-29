@@ -1,75 +1,122 @@
-// Fill out your copyright notice in the Description page of Project Settings.
-
 #include "Game/HUD/Damage/GASC_UI_DamageNumber.h"
 #include "Components/TextBlock.h"
+#include "Engine/World.h"
+#include "TimerManager.h"
 
-void UGASC_UI_DamageNumber::NativeConstruct()
+void UGASC_UI_DamageNumber::PrepareForDisplay(const FResourceModificationContext& Context,
+    bool bCritical, UGASCourseDamageTypeUIData* UIData)
 {
-	Super::NativeConstruct();
+    if (!bCapturedDefaults)
+    {
+        InitialTransform = GetRenderTransform();
+        InitialOpacity = GetRenderOpacity();
+        InitialPivot = GetRenderTransformPivot();
+        if (const UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(Slot))
+        {
+            InitialSlotLayout = CanvasSlot->GetLayout();
+            bInitialAutoSize = CanvasSlot->GetAutoSize();
+        }
+        bCapturedDefaults = true;
+    }
+    StopAllAnimations();
+    SetRenderTransform(InitialTransform);
+    SetRenderOpacity(InitialOpacity);
+    SetRenderTransformPivot(InitialPivot);
+    if (UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(Slot))
+    {
+        CanvasSlot->SetLayout(InitialSlotLayout);
+        CanvasSlot->SetAutoSize(bInitialAutoSize);
+    }
+    if (DamageResistanceIcon)
+    {
+        DamageResistanceIcon->SetVisibility(ESlateVisibility::Hidden);
+        DamageResistanceIcon->SetColorAndOpacity(FLinearColor::White);
+    }
+    if (DamageText)
+    {
+        DamageText->SetText(FText::GetEmpty());
+    }
+    DamageModContext = Context;
+    DamageTypeUIData = UIData;
+    bIsCriticalHit = bCritical;
+    bDisplayActive = true;
+    bReleasePending = true;
+    DisplayGeneration = DisplayGeneration == MAX_int32 ? 1 : DisplayGeneration + 1;
 }
 
-void UGASC_UI_DamageNumber::NativePreConstruct()
+void UGASC_UI_DamageNumber::ReleaseDisplay()
 {
-	Super::NativePreConstruct();
+    const bool bWasActive = bReleasePending;
+    bReleasePending = false;
+    bDisplayActive = false; // Blueprint cleanup cannot finish the same display twice.
+    StopAllAnimations();
+    CancelLatentActions();
+    if (UWorld* World = GetWorld())
+    {
+        World->GetTimerManager().ClearAllTimersForObject(this);
+    }
+    if (bWasActive)
+    {
+        OnDisplayReleased();
+    }
+    if (DamageResistanceIcon)
+    {
+        DamageResistanceIcon->SetVisibility(ESlateVisibility::Hidden);
+    }
+    DamageModContext = FResourceModificationContext();
+    bIsCriticalHit = false;
 }
 
-void UGASC_UI_DamageNumber::BroadcastOnDamageNumberRemoved()
+void UGASC_UI_DamageNumber::FinishDisplay()
 {
-	if (OnDamageNumberRemovedDelegate.IsBound())
-	{
-		OnDamageNumberRemovedDelegate.Broadcast(this);
-	}
-	
-	DamageResistanceIcon->SetVisibility(ESlateVisibility::Hidden);
+    if (!bDisplayActive)
+    {
+        return;
+    }
+    bDisplayActive = false;
+    if (DamageResistanceIcon)
+    {
+        DamageResistanceIcon->SetVisibility(ESlateVisibility::Hidden);
+    }
+    // Panel release runs synchronously. Do not mutate widget state after broadcast.
+    OnDamageNumberRemovedDelegate.Broadcast(this);
+}
+
+void UGASC_UI_DamageNumber::FinishDisplayForGeneration(int32 ExpectedGeneration)
+{
+    if (ExpectedGeneration == DisplayGeneration)
+    {
+        FinishDisplay();
+    }
 }
 
 void UGASC_UI_DamageNumber::SetDamageTextValue_Implementation()
 {
-	// Basic safety checks
-	if (!DamageText || !DamageTypeUIData)
-	{
-		UE_LOG(LogTemp, Warning, TEXT("DamageNumber: Missing DamageText or DamageTypeUIData."));
-		return;
-	}
+    if (!DamageText || !DamageTypeUIData)
+    {
+        return;
+    }
+    const int32 Rounded = FMath::RoundToInt(DamageModContext.DeltaValue);
+    if (Rounded == 0 && !DamageModContext.bResourceResisted)
+    {
+        return;
+    }
+    DamageText->SetText(DamageModContext.DamageType == DamageType_Healing
+        ? FText::FromString(FString::Printf(TEXT("+%d"), Rounded)) : FText::AsNumber(Rounded));
+    const FLinearColor* FoundColor = DamageTypeUIData->DamageTypeColors.Find(DamageModContext.DamageType);
+    const FLinearColor Color = FoundColor ? *FoundColor : FLinearColor::Gray;
+    DamageText->SetColorAndOpacity(Color);
+    if (DamageResistanceIcon)
+    {
+        DamageResistanceIcon->SetColorAndOpacity(Color);
+        DamageResistanceIcon->SetVisibility(DamageModContext.bResourceResisted
+            ? ESlateVisibility::Visible : ESlateVisibility::Hidden);
+    }
+}
 
-	// Pipeline type (Damage vs Healing) now comes from the unified damage pipeline
-	const bool bIsHealing = (DamageModContext.DamageType == DamageType_Healing);
-	const bool bDamageResisted = DamageModContext.bResourceResisted;
-	const float RawValue   = DamageModContext.DeltaValue;
-	const int32 Rounded    = FMath::RoundToInt(RawValue);
-	if (Rounded == 0 && !bDamageResisted)
-	{
-		return;
-	}
-	
-	if (bDamageResisted)
-	{
-		DamageResistanceIcon->SetVisibility(ESlateVisibility::Visible);
-	}
-
-	// Choose sign / text formatting
-	if (bIsHealing)
-	{
-		// Positive sign for healing
-		DamageText->SetText(FText::FromString(FString::Printf(TEXT("+%d"), Rounded)));
-	}
-	else
-	{
-		DamageText->SetText(FText::AsNumber(Rounded));
-	}
-
-	// Color by damage type tag coming from the pipeline context
-	FGameplayTag DamageTypeTag = DamageModContext.DamageType;
-	if (!DamageTypeTag.IsValid())
-	{
-		// If type isn't specified, keep default color (gray-ish)
-		DamageText->SetColorAndOpacity(FLinearColor::Gray);
-		return;
-	}
-
-	const FLinearColor Color = DamageTypeUIData->GetDamageTypeColor(DamageTypeTag);
-	DamageText->SetColorAndOpacity(Color);
-	DamageResistanceIcon->SetColorAndOpacity(Color);
+void UGASC_UI_DamageNumber::BroadcastOnDamageNumberRemoved()
+{
+    FinishDisplay();
 }
 
 void UGASC_UI_DamageNumber::SetCriticalHitText_Implementation()
